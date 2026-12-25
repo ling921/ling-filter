@@ -8,12 +8,15 @@ namespace Ling.Filter.Generators.Models;
 internal sealed record EntityTargetSpec(
     string EntityFullName,
     string EntitySimpleName,
+    bool IsEntityValueType,
     bool ImplementsFilterable,
     bool HasUserToExpression,
     bool HasUserApply,
+    bool HasUserIsMatch,
     bool UseExplicitFilterInterface,
     bool ImplementsSortable,
     bool HasUserApplySort,
+    bool ThrowOnUnknownSortField,
     int DefaultLogicValue, // 0 = And, 1 = Or
     EquatableArray<FilterRuleSpec> Rules,
     EquatableArray<FilterGroupSpec> Groups,

@@ -10,8 +10,9 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Ling.Filter.Analyzers;
 
 /// <summary>
-/// Analyzes property-level filter and sort attributes on types implementing <c>IFilterable&lt;TEntity&gt;</c> or <c>ISortable&lt;TEntity&gt;</c>,
-/// reporting <c>LF0002</c>, <c>LF0003</c>, <c>LF0004</c>, <c>LF0007</c>, <c>LF0008</c>, and <c>LF0009</c>.
+/// Analyzes property-level and positional <c>record</c> parameter filter/sort attributes on types implementing
+/// <c>IFilterable&lt;TEntity&gt;</c> or <c>ISortable&lt;TEntity&gt;</c>, reporting <c>LF0002</c>, <c>LF0003</c>,
+/// <c>LF0004</c>, <c>LF0007</c>, <c>LF0008</c>, <c>LF0009</c>, and <c>LF0010</c>.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
@@ -25,6 +26,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.InvalidCollectionFilterTarget,
         DiagnosticDescriptors.ConflictingFilterAttributes,
         DiagnosticDescriptors.EmptyMultiFieldFilter,
+        DiagnosticDescriptors.InvalidSortTargetType,
     ];
 
     /// <inheritdoc/>
@@ -33,11 +35,12 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
         context.RegisterSyntaxNodeAction(AnalyzePropertyDeclaration, SyntaxKind.PropertyDeclaration);
+        context.RegisterSyntaxNodeAction(AnalyzeRecordParameterDeclaration, SyntaxKind.Parameter);
     }
 
     private static void AnalyzePropertyDeclaration(SyntaxNodeAnalysisContext context)
     {
-        if (context.Node is not PropertyDeclarationSyntax propSyntax || propSyntax.AttributeLists.Count == 0)
+        if (context.Node is not PropertyDeclarationSyntax propSyntax)
         {
             return;
         }
@@ -49,6 +52,72 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        var attributes = propSymbol.GetEffectivePropertyAttributes();
+        if (attributes.IsEmpty)
+        {
+            return;
+        }
+
+        AnalyzeFilterPropertyAttributes(
+            context,
+            containingType,
+            propSymbol,
+            propSyntax.Identifier.GetLocation(),
+            attributes);
+    }
+
+    private static void AnalyzeRecordParameterDeclaration(SyntaxNodeAnalysisContext context)
+    {
+        if (context.Node is not ParameterSyntax paramSyntax ||
+            paramSyntax.AttributeLists.Count == 0 ||
+            paramSyntax.Parent?.Parent is not RecordDeclarationSyntax)
+        {
+            return;
+        }
+
+        if (context.SemanticModel.GetDeclaredSymbol(paramSyntax, context.CancellationToken) is not IParameterSymbol paramSymbol ||
+            paramSymbol.IsErrorType() ||
+            paramSymbol.ContainingType is not { IsRecord: true } recordType)
+        {
+            return;
+        }
+
+        var propSymbol = recordType.GetMembers(paramSymbol.Name)
+            .OfType<IPropertySymbol>()
+            .FirstOrDefault(static p => !p.IsStatic && !p.IsErrorType());
+
+        if (propSymbol is null)
+        {
+            return;
+        }
+
+        // If user explicitly redeclared the property via a PropertyDeclarationSyntax, let AnalyzePropertyDeclaration handle it once
+        if (propSymbol.DeclaringSyntaxReferences.Any(static r => r.GetSyntax() is PropertyDeclarationSyntax))
+        {
+            return;
+        }
+
+        var attributes = propSymbol.GetEffectivePropertyAttributes();
+        if (attributes.IsEmpty)
+        {
+            return;
+        }
+
+        AnalyzeFilterPropertyAttributes(
+            context,
+            recordType,
+            propSymbol,
+            paramSyntax.Identifier.GetLocation(),
+            attributes);
+    }
+
+    private static void AnalyzeFilterPropertyAttributes(
+        SyntaxNodeAnalysisContext context,
+        INamedTypeSymbol containingType,
+        IPropertySymbol propSymbol,
+        Location identifierLocation,
+        ImmutableArray<AttributeData> attributes)
+    {
         var filterInterfaces = containingType.GetImplementedGenericInterfaces(Constants.IFilterableMetadataName).ToArray();
         var sortInterfaces = containingType.GetImplementedGenericInterfaces(Constants.ISortableMetadataName).ToArray();
         if (filterInterfaces.Length == 0 && sortInterfaces.Length == 0)
@@ -56,7 +125,16 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var attributes = propSymbol.GetAttributes();
+        var enableNavigationFlattening = true;
+        foreach (var typeAttr in containingType.GetAttributes())
+        {
+            if (typeAttr.AttributeClass?.GetFullyQualifiedMetadataName() == Constants.FilterOptionsAttributeMetadataName)
+            {
+                enableNavigationFlattening = typeAttr.GetNamedValue("EnableNavigationFlattening", true);
+                break;
+            }
+        }
+
         var hasFilterIgnore = false;
         AttributeData? filterGroupAttr = null;
         var primaryAttrs = new List<(string MetadataName, AttributeData Data)>();
@@ -83,7 +161,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             }
             else if (metaName == Constants.SortFieldAttributeMetadataName)
             {
-                ValidatePropertySortAttribute(context, propSymbol, attr, sortInterfaces);
+                ValidatePropertySortAttribute(context, propSymbol, identifierLocation, attr, sortInterfaces);
             }
         }
 
@@ -99,7 +177,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             conflictNames.Insert(0, "FilterIgnoreAttribute");
             context.ReportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.ConflictingFilterAttributes,
-                propSyntax.Identifier.GetLocation(),
+                identifierLocation,
                 propSymbol.Name,
                 string.Join(", ", conflictNames)));
             return;
@@ -109,7 +187,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.ConflictingFilterAttributes,
-                propSyntax.Identifier.GetLocation(),
+                identifierLocation,
                 propSymbol.Name,
                 string.Join(", ", primaryAttrs.Select(static p => p.Data.AttributeClass!.Name))));
             return;
@@ -122,7 +200,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
 
         var (attrMetaName, attrData) = primaryAttrs[0];
         var attrLocation = attrData.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
-                           ?? propSyntax.Identifier.GetLocation();
+                           ?? identifierLocation;
 
         // Check LF0003: DTO property type compatibility with attribute
         if (!ValidateDtoPropertyTypeForAttribute(context, attrLocation, propSymbol, attrMetaName, attrData))
@@ -149,7 +227,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             }
             else
             {
-                ValidateSingleTargetAttribute(context, attrLocation, propSymbol, attrMetaName, attrData, entityType);
+                ValidateSingleTargetAttribute(context, attrLocation, propSymbol, attrMetaName, attrData, entityType, enableNavigationFlattening);
             }
         }
     }
@@ -157,27 +235,44 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
     private static void ValidatePropertySortAttribute(
         SyntaxNodeAnalysisContext context,
         IPropertySymbol propSymbol,
+        Location fallbackLocation,
         AttributeData attr,
         INamedTypeSymbol[] sortInterfaces)
     {
         var keyName = attr.GetStringValue("Name", fallbackCtorIndex: 0);
         var targetPath = attr.GetStringValue("Target", fallbackCtorIndex: 1) ?? keyName ?? propSymbol.Name;
         var location = attr.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
-                       ?? propSymbol.Locations.FirstOrDefault()
-                       ?? Location.None;
+                       ?? fallbackLocation;
 
         foreach (var sortIface in sortInterfaces)
         {
             var entityType = sortIface.TypeArguments[0];
-            if (!entityType.IsErrorType() &&
-                !PropertyPathResolver.TryResolvePath(context.Compilation, entityType, targetPath, out _, out var failed))
+            if (entityType.IsErrorType())
+            {
+                continue;
+            }
+
+            var entityDisplay = entityType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            if (!PropertyPathResolver.TryResolvePath(context.Compilation, entityType, targetPath, out var segments, out var failed))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     DiagnosticDescriptors.TargetPropertyPathNotFound,
                     location,
                     targetPath,
-                    entityType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                    entityDisplay,
                     failed ?? targetPath));
+                continue;
+            }
+
+            var leafType = segments[^1].PropertyType;
+            if (!leafType.IsSortablePropertyType())
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    DiagnosticDescriptors.InvalidSortTargetType,
+                    location,
+                    targetPath,
+                    leafType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                    entityDisplay));
             }
         }
     }
@@ -506,7 +601,8 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         IPropertySymbol propSymbol,
         string attrMetaName,
         AttributeData attrData,
-        ITypeSymbol entityType)
+        ITypeSymbol entityType,
+        bool enableNavigationFlattening)
     {
         var explicitTarget = attrData.GetTargetPropertyPath();
         ImmutableArray<ResolvedPropertySegment> segments;
@@ -532,6 +628,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                     propSymbol,
                     autoMapSameName: true,
                     enableNamingConventions: true,
+                    enableNavigationFlattening: enableNavigationFlattening,
                     out segments,
                     out _))
             {

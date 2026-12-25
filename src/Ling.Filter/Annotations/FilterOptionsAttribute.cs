@@ -20,6 +20,14 @@ public sealed class FilterOptionsAttribute : Attribute
     public bool EnableNamingConventions { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets a value indicating whether PascalCase-flattened single-reference navigation property names
+    /// (such as <c>CustomerName</c> mapping to <c>Customer.Name</c> or <c>MinCustomerAge</c> mapping to <c>Customer.Age &gt;=</c>)
+    /// are automatically resolved when <see cref="EnableNamingConventions"/> is <see langword="true"/> and the path is unambiguous.
+    /// Defaults to <see langword="true"/>.
+    /// </summary>
+    public bool EnableNavigationFlattening { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets the default <see cref="StringFilterMode"/> used for auto-mapped string properties without <see cref="StringFilterAttribute"/>.
     /// Defaults to <see cref="StringFilterMode.Equals"/>.
     /// </summary>
@@ -56,6 +64,14 @@ public sealed class FilterOptionsAttribute : Attribute
     /// Defaults to <see langword="true"/>.
     /// </summary>
     public bool AutoMapSortableProperties { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether <see cref="ISortable{TEntity}.ApplySort"/> throws an <see cref="ArgumentException"/>
+    /// when <see cref="ISortable{TEntity}.SortBy"/> references a syntactically valid field name that is not in the allowed sort whitelist.
+    /// When <see langword="false"/> (the default), unknown sort fields are skipped and fallback to <see cref="DefaultSortAttribute"/> if no valid field matches.
+    /// Note that syntactically malformed <c>SortBy</c> expressions always throw <see cref="FormatException"/>.
+    /// </summary>
+    public bool ThrowOnUnknownSortField { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the analyzer reports warning <c>LF0005</c> when a public readable property

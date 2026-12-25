@@ -34,4 +34,14 @@ public enum StringFilterMode
     /// Matches when the target string ends with the filter value (<c>x.Prop != null &amp;&amp; x.Prop.EndsWith(value)</c>).
     /// </summary>
     EndsWith = 5,
+
+    /// <summary>
+    /// Matches when the target string is <see langword="null"/> or does not start with the filter value (<c>x.Prop == null || !x.Prop.StartsWith(value)</c>).
+    /// </summary>
+    NotStartsWith = 6,
+
+    /// <summary>
+    /// Matches when the target string is <see langword="null"/> or does not end with the filter value (<c>x.Prop == null || !x.Prop.EndsWith(value)</c>).
+    /// </summary>
+    NotEndsWith = 7,
 }

@@ -3,7 +3,7 @@ namespace Ling.Filter.Annotations;
 /// <summary>
 /// Configures boundary inclusivity and target mapping for a <see cref="ValueRange{T}"/> filter property.
 /// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed class RangeFilterAttribute : FilterBaseAttribute
 {
     /// <summary>

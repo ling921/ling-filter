@@ -233,4 +233,86 @@ internal static class ITypeSymbolExtensions
 
         return false;
     }
+
+    /// <summary>
+    /// Determines whether a property of type <paramref name="typeSymbol"/> can be used as an <c>OrderBy</c> / <c>ThenBy</c> sort key.
+    /// Rejects collections, <c>ValueRange&lt;T&gt;</c>, and non-comparable complex navigation/entity types.
+    /// </summary>
+    public static bool IsSortablePropertyType(this ITypeSymbol typeSymbol)
+    {
+        if (typeSymbol.IsStringType())
+        {
+            return true;
+        }
+
+        if (typeSymbol.TryGetCollectionElementType(out _) || typeSymbol.TryGetValueRangeElementType(out _))
+        {
+            return false;
+        }
+
+        var unwrapped = typeSymbol.UnwrapNullableValueType(out _);
+        if (unwrapped.IsNumericOrCharType() ||
+            unwrapped.SpecialType == SpecialType.System_Boolean ||
+            unwrapped.TypeKind == TypeKind.Enum ||
+            unwrapped.IsDateOrTimeType(out _))
+        {
+            return true;
+        }
+
+        var metadataName = unwrapped.GetFullyQualifiedMetadataName();
+        if (metadataName is "System.Guid" or "System.TimeSpan")
+        {
+            return true;
+        }
+
+        if (unwrapped.SupportsRelationalOperators())
+        {
+            return true;
+        }
+
+        foreach (var iface in unwrapped.AllInterfaces)
+        {
+            var ifaceName = iface.GetFullyQualifiedMetadataName();
+            if (ifaceName is "System.IComparable" or "System.IComparable`1")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Determines whether a collection type exposes an accessible instance <c>int Count { get; }</c> property
+    /// directly, on a base class, or on an implemented interface (such as <c>ICollection&lt;T&gt;</c> or <c>IReadOnlyCollection&lt;T&gt;</c>).
+    /// </summary>
+    public static bool HasAccessibleCountProperty(this ITypeSymbol typeSymbol)
+    {
+        for (var current = typeSymbol as INamedTypeSymbol;
+             current is not null && current.SpecialType == SpecialType.None;
+             current = current.BaseType)
+        {
+            if (HasDirectPublicIntCount(current))
+            {
+                return true;
+            }
+        }
+
+        foreach (var iface in typeSymbol.AllInterfaces)
+        {
+            if (HasDirectPublicIntCount(iface))
+            {
+                return true;
+            }
+        }
+
+        return false;
+
+        static bool HasDirectPublicIntCount(INamedTypeSymbol named) =>
+            named.GetMembers("Count").OfType<IPropertySymbol>().Any(p =>
+                !p.IsStatic &&
+                p.GetMethod is not null &&
+                p.Type.SpecialType == SpecialType.System_Int32 &&
+                (named.TypeKind == TypeKind.Interface || p.DeclaredAccessibility == Accessibility.Public));
+    }
 }

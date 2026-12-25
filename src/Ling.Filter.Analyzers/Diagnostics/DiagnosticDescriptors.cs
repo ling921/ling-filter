@@ -123,4 +123,17 @@ public static class DiagnosticDescriptors
         isEnabledByDefault: true,
         description: "MultiFieldFilter requires at least one non-empty entity field path.",
         helpLinkUri: Constants.RepositoryUrl);
+
+    /// <summary>
+    /// Diagnostic <c>LF0010</c>: <c>[SortField]</c> or <c>[DefaultSort]</c> targets a non-sortable property type.
+    /// </summary>
+    public static readonly DiagnosticDescriptor InvalidSortTargetType = new(
+        id: DiagnosticIds.InvalidSortTargetTypeId,
+        title: "Sort target property is not a sortable scalar or comparable type",
+        messageFormat: "Sort target '{0}' of type '{1}' on entity '{2}' is not a sortable scalar or comparable type",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "SortField and DefaultSort must target a scalar or comparable leaf property rather than a collection or complex entity navigation object.",
+        helpLinkUri: Constants.RepositoryUrl);
 }

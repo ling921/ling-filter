@@ -3,6 +3,8 @@ namespace Ling.Filter;
 /// <summary>
 /// Defines 1-based pagination parameters for query models.
 /// <para>
+/// When a <see langword="partial"/> query model implements <see cref="IPagedFilter"/> without declaring
+/// <see cref="Page"/> or <see cref="PageSize"/>, the <c>Ling.Filter</c> source generator automatically synthesizes them.
 /// Properties declared by <see cref="IPagedFilter"/> are automatically excluded from entity property filter generation.
 /// </para>
 /// </summary>

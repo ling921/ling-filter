@@ -7,7 +7,7 @@ namespace Ling.Filter.Annotations;
 /// generates <c>x =&gt; x.Items != null &amp;&amp; x.Items.Any(i =&gt; i.SkuCode != null &amp;&amp; i.SkuCode.StartsWith(val))</c>.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed class CollectionFilterAttribute : Attribute
 {
     /// <summary>

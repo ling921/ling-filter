@@ -3,7 +3,7 @@ namespace Ling.Filter.Annotations;
 /// <summary>
 /// Serves as the base attribute for member-level filter annotations in <c>Ling.Filter</c>.
 /// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public abstract class FilterBaseAttribute : Attribute
 {
     /// <summary>

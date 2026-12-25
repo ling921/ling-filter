@@ -11,7 +11,8 @@ namespace Ling.Filter.Analyzers;
 
 /// <summary>
 /// Analyzes filter and sortable type declarations for partial modifier requirements (<c>LF0001</c>),
-/// class-level sort attribute targets (<c>LF0002</c>), and unmapped convention properties (<c>LF0004</c>, <c>LF0005</c>).
+/// class-level sort attribute targets (<c>LF0002</c>, <c>LF0010</c>), and unmapped convention properties or
+/// positional <c>record</c> parameters (<c>LF0004</c>, <c>LF0005</c>).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
@@ -23,6 +24,7 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.TargetPropertyPathNotFound,
         DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
         DiagnosticDescriptors.UnmappedFilterProperty,
+        DiagnosticDescriptors.InvalidSortTargetType,
     ];
 
     /// <inheritdoc/>
@@ -54,7 +56,9 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
 
         var filterInterfaces = typeSymbol.GetImplementedGenericInterfaces(Constants.IFilterableMetadataName).ToArray();
         var sortInterfaces = typeSymbol.GetImplementedGenericInterfaces(Constants.ISortableMetadataName).ToArray();
-        if (filterInterfaces.Length == 0 && sortInterfaces.Length == 0)
+        var implementsPaged = typeSymbol.AllInterfaces.Any(static i => i.GetFullyQualifiedMetadataName() == Constants.IPagedFilterMetadataName);
+
+        if (filterInterfaces.Length == 0 && sortInterfaces.Length == 0 && !implementsPaged)
         {
             return;
         }
@@ -63,7 +67,11 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
                                    ReferenceEquals(typeSyntax.SyntaxTree, typeSymbol.Locations[0].SourceTree) &&
                                    typeSyntax.Identifier.Span == typeSymbol.Locations[0].SourceSpan;
 
-        if (isPrimaryDeclaration && !typeSymbol.IsSupportedPartialHierarchy(out var reason))
+        var requiresGenerator = filterInterfaces.Length > 0 ||
+                                sortInterfaces.Length > 0 ||
+                                (implementsPaged && (!HasUserPagedProperty(typeSymbol, "Page") || !HasUserPagedProperty(typeSymbol, "PageSize")));
+
+        if (isPrimaryDeclaration && requiresGenerator && !typeSymbol.IsSupportedPartialHierarchy(out var reason))
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.FilterTypeMustBePartial,
@@ -84,6 +92,7 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
         // Read [FilterOptions]
         var autoMapSameName = true;
         var enableNamingConventions = true;
+        var enableNavigationFlattening = true;
         var defaultStringMode = 0; // StringFilterMode.Equals
         var warnOnUnmapped = true;
 
@@ -93,6 +102,7 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
             {
                 autoMapSameName = attr.GetNamedValue("AutoMapSameNameProperties", true);
                 enableNamingConventions = attr.GetNamedValue("EnableNamingConventions", true);
+                enableNavigationFlattening = attr.GetNamedValue("EnableNavigationFlattening", true);
                 defaultStringMode = attr.GetEnumIntValue("DefaultStringMode", 0);
                 warnOnUnmapped = attr.GetNamedValue("WarnOnUnmappedProperties", true);
                 break;
@@ -100,9 +110,9 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
         }
 
         var implementsSortable = sortInterfaces.Length > 0;
-        var implementsPaged = typeSymbol.AllInterfaces.Any(static i => i.GetFullyQualifiedMetadataName() == Constants.IPagedFilterMetadataName);
+        var explicitPropNamesInThisSyntax = new HashSet<string>(StringComparer.Ordinal);
 
-        // Inspect properties declared in THIS partial declaration syntax
+        // 1. Inspect explicit properties declared in THIS partial declaration syntax
         foreach (var memberSyntax in typeSyntax.Members)
         {
             if (memberSyntax is not PropertyDeclarationSyntax propSyntax)
@@ -110,69 +120,157 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
+            explicitPropNamesInThisSyntax.Add(propSyntax.Identifier.ValueText);
+
             if (context.SemanticModel.GetDeclaredSymbol(propSyntax, context.CancellationToken) is not IPropertySymbol propSymbol ||
-                propSymbol.IsErrorType() ||
-                propSymbol.IsStatic ||
-                propSymbol.IsIndexer ||
-                propSymbol.GetMethod is null ||
-                propSymbol.DeclaredAccessibility != Accessibility.Public ||
-                propSymbol.ExplicitInterfaceImplementations.Length > 0)
+                !IsAnalyzablePublicInstanceProperty(propSymbol))
             {
                 continue;
             }
 
-            var propAttrs = propSymbol.GetAttributes();
-            var hasIgnoreOrExplicit = propAttrs.Any(static a =>
-            {
-                var name = a.AttributeClass?.GetFullyQualifiedMetadataName();
-                return name is not null &&
-                       (name == Constants.FilterIgnoreAttributeMetadataName ||
-                        name == Constants.SortFieldAttributeMetadataName ||
-                        Constants.PrimaryFilterAttributeNames.Contains(name));
-            });
+            AnalyzeConventionProperty(
+                context,
+                propSymbol,
+                propSyntax.Identifier.GetLocation(),
+                filterInterfaces,
+                implementsSortable,
+                implementsPaged,
+                autoMapSameName,
+                enableNamingConventions,
+                enableNavigationFlattening,
+                defaultStringMode,
+                warnOnUnmapped);
+        }
 
-            if (hasIgnoreOrExplicit || PropertyPathResolver.IsFrameworkControlProperty(propSymbol, implementsSortable, implementsPaged))
+        // 2. Inspect positional record / record struct primary constructor parameters declared in THIS partial declaration syntax
+        if (typeSyntax is RecordDeclarationSyntax { ParameterList.Parameters: { Count: > 0 } recordParams })
+        {
+            foreach (var paramSyntax in recordParams)
             {
-                continue;
-            }
-
-            foreach (var filterIface in filterInterfaces)
-            {
-                var entityType = filterIface.TypeArguments[0];
-                if (entityType.IsErrorType())
+                var paramName = paramSyntax.Identifier.ValueText;
+                if (string.IsNullOrEmpty(paramName) || explicitPropNamesInThisSyntax.Contains(paramName))
                 {
                     continue;
                 }
 
-                if (!PropertyPathResolver.TryResolveConventionTarget(
-                        context.Compilation,
-                        entityType,
-                        propSymbol,
-                        autoMapSameName,
-                        enableNamingConventions,
-                        out var segments,
-                        out var inferredOperator))
-                {
-                    if (warnOnUnmapped && (autoMapSameName || enableNamingConventions))
-                    {
-                        context.ReportDiagnostic(Diagnostic.Create(
-                            DiagnosticDescriptors.UnmappedFilterProperty,
-                            propSyntax.Identifier.GetLocation(),
-                            propSymbol.Name,
-                            entityType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
-                    }
+                var synthesizedProp = typeSymbol.GetMembers(paramName)
+                    .OfType<IPropertySymbol>()
+                    .FirstOrDefault(IsAnalyzablePublicInstanceProperty);
 
+                if (synthesizedProp is null)
+                {
                     continue;
                 }
 
-                ValidateConventionCompatibility(
+                AnalyzeConventionProperty(
                     context,
-                    propSyntax.Identifier.GetLocation(),
-                    propSymbol,
-                    segments,
-                    inferredOperator,
-                    defaultStringMode);
+                    synthesizedProp,
+                    paramSyntax.Identifier.GetLocation(),
+                    filterInterfaces,
+                    implementsSortable,
+                    implementsPaged,
+                    autoMapSameName,
+                    enableNamingConventions,
+                    enableNavigationFlattening,
+                    defaultStringMode,
+                    warnOnUnmapped);
             }
+        }
+    }
+
+    private static bool IsAnalyzablePublicInstanceProperty(IPropertySymbol propSymbol)
+    {
+        return !propSymbol.IsErrorType() &&
+               !propSymbol.IsStatic &&
+               !propSymbol.IsIndexer &&
+               propSymbol.GetMethod is not null &&
+               propSymbol.DeclaredAccessibility == Accessibility.Public &&
+               propSymbol.ExplicitInterfaceImplementations.Length == 0;
+    }
+
+    private static bool HasUserPagedProperty(INamedTypeSymbol typeSymbol, string name)
+    {
+        for (var current = typeSymbol; current is not null && current.SpecialType == SpecialType.None; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (!member.IsStatic &&
+                    (string.Equals(member.Name, name, StringComparison.Ordinal) ||
+                     (member is IPropertySymbol p && p.ExplicitInterfaceImplementations.Any(e => e.Name == name))))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static void AnalyzeConventionProperty(
+        SyntaxNodeAnalysisContext context,
+        IPropertySymbol propSymbol,
+        Location identifierLocation,
+        INamedTypeSymbol[] filterInterfaces,
+        bool implementsSortable,
+        bool implementsPaged,
+        bool autoMapSameName,
+        bool enableNamingConventions,
+        bool enableNavigationFlattening,
+        int defaultStringMode,
+        bool warnOnUnmapped)
+    {
+        var propAttrs = propSymbol.GetEffectivePropertyAttributes();
+        var hasIgnoreOrExplicit = propAttrs.Any(static a =>
+        {
+            var name = a.AttributeClass?.GetFullyQualifiedMetadataName();
+            return name is not null &&
+                   (name == Constants.FilterIgnoreAttributeMetadataName ||
+                    name == Constants.SortFieldAttributeMetadataName ||
+                    Constants.PrimaryFilterAttributeNames.Contains(name));
+        });
+
+        if (hasIgnoreOrExplicit || PropertyPathResolver.IsFrameworkControlProperty(propSymbol, implementsSortable, implementsPaged))
+        {
+            return;
+        }
+
+        foreach (var filterIface in filterInterfaces)
+        {
+            var entityType = filterIface.TypeArguments[0];
+            if (entityType.IsErrorType())
+            {
+                continue;
+            }
+
+            if (!PropertyPathResolver.TryResolveConventionTarget(
+                    context.Compilation,
+                    entityType,
+                    propSymbol,
+                    autoMapSameName,
+                    enableNamingConventions,
+                    enableNavigationFlattening,
+                    out var segments,
+                    out var inferredOperator))
+            {
+                if (warnOnUnmapped && (autoMapSameName || enableNamingConventions))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.UnmappedFilterProperty,
+                        identifierLocation,
+                        propSymbol.Name,
+                        entityType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+                }
+
+                continue;
+            }
+
+            ValidateConventionCompatibility(
+                context,
+                identifierLocation,
+                propSymbol,
+                segments,
+                inferredOperator,
+                defaultStringMode);
         }
     }
 
@@ -206,21 +304,39 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
+            var location = attr.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
+                           ?? typeSymbol.Locations.FirstOrDefault()
+                           ?? Location.None;
+
             foreach (var sortIface in sortInterfaces)
             {
                 var entityType = sortIface.TypeArguments[0];
-                if (!entityType.IsErrorType() &&
-                    !PropertyPathResolver.TryResolvePath(context.Compilation, entityType, targetPath!, out _, out var failed))
+                if (entityType.IsErrorType())
                 {
-                    var location = attr.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
-                                   ?? typeSymbol.Locations.FirstOrDefault()
-                                   ?? Location.None;
+                    continue;
+                }
+
+                var entityDisplay = entityType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+                if (!PropertyPathResolver.TryResolvePath(context.Compilation, entityType, targetPath!, out var segments, out var failed))
+                {
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.TargetPropertyPathNotFound,
                         location,
                         targetPath,
-                        entityType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                        entityDisplay,
                         failed ?? targetPath));
+                    continue;
+                }
+
+                var leafType = segments[^1].PropertyType;
+                if (!leafType.IsSortablePropertyType())
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.InvalidSortTargetType,
+                        location,
+                        targetPath,
+                        leafType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                        entityDisplay));
                 }
             }
         }

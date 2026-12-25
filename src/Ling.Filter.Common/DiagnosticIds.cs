@@ -49,4 +49,9 @@ internal static class DiagnosticIds
     /// <c>[MultiFieldFilter]</c> specifies zero target fields.
     /// </summary>
     public const string EmptyMultiFieldFilterId = "LF0009";
+
+    /// <summary>
+    /// <c>[SortField]</c> or <c>[DefaultSort]</c> targets a non-sortable collection or complex property.
+    /// </summary>
+    public const string InvalidSortTargetTypeId = "LF0010";
 }

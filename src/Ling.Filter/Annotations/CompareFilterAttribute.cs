@@ -4,7 +4,7 @@ namespace Ling.Filter.Annotations;
 /// Configures relational comparison (<c>==</c>, <c>!=</c>, <c>&gt;</c>, <c>&gt;=</c>, <c>&lt;</c>, <c>&lt;=</c>)
 /// for numeric, date, enum, or comparable properties.
 /// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed class CompareFilterAttribute : FilterBaseAttribute
 {
     /// <summary>

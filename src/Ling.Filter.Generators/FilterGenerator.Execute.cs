@@ -8,6 +8,13 @@ partial class FilterGenerator
 {
     private static class Execute
     {
+        private enum RuleEmitMode
+        {
+            Expression = 0,
+            Queryable = 1,
+            InMemoryMatch = 2,
+        }
+
         public static string GenerateSource(FilterGenerationSpec spec)
         {
             var cb = new CodeBuilder("""
@@ -31,6 +38,30 @@ partial class FilterGenerator
             }
 
             var firstMember = true;
+            var propAccessor = spec.IsReadOnlyStruct
+                ? (spec.SupportsInitAccessor ? "{ get; init; }" : "{ get; }")
+                : "{ get; set; }";
+
+            if (spec.EmitSortByProperty)
+            {
+                EmitSynthesizedProperty(cb, "string?", "SortBy", propAccessor, ref firstMember);
+            }
+
+            if (spec.EmitSortDescendingProperty)
+            {
+                EmitSynthesizedProperty(cb, "bool", "SortDescending", propAccessor, ref firstMember);
+            }
+
+            if (spec.EmitPageProperty)
+            {
+                EmitSynthesizedProperty(cb, "int?", "Page", propAccessor, ref firstMember);
+            }
+
+            if (spec.EmitPageSizeProperty)
+            {
+                EmitSynthesizedProperty(cb, "int?", "PageSize", propAccessor, ref firstMember);
+            }
+
             foreach (var target in spec.Targets)
             {
                 if (target.ImplementsFilterable)
@@ -56,6 +87,17 @@ partial class FilterGenerator
                         EmitApplyMethod(cb, target);
                         firstMember = false;
                     }
+
+                    if (!target.HasUserIsMatch)
+                    {
+                        if (!firstMember)
+                        {
+                            cb.AppendLine();
+                        }
+
+                        EmitIsMatchMethod(cb, target);
+                        firstMember = false;
+                    }
                 }
 
                 if (target.ImplementsSortable && !target.HasUserApplySort)
@@ -72,6 +114,23 @@ partial class FilterGenerator
 
             cb.CloseAllBraces();
             return cb.ToString();
+        }
+
+        private static void EmitSynthesizedProperty(
+            CodeBuilder cb,
+            string typeName,
+            string propertyName,
+            string accessor,
+            ref bool firstMember)
+        {
+            if (!firstMember)
+            {
+                cb.AppendLine();
+            }
+
+            cb.AppendLine("/// <inheritdoc/>");
+            cb.AppendFormatLine("public {0} {1} {2}", typeName, propertyName, accessor);
+            firstMember = false;
         }
 
         private static void EmitToExpressionMethod(CodeBuilder cb, EntityTargetSpec target)
@@ -107,7 +166,7 @@ partial class FilterGenerator
             }
 
             cb.AppendFormatLine("{0}? __predicate = null;", exprType);
-            EmitRuleBlocks(cb, target, isQueryableMode: false);
+            EmitRuleBlocks(cb, target, RuleEmitMode.Expression);
             cb.AppendLine();
             cb.AppendFormatLine("return __predicate ?? global::Ling.Filter.Expressions.ExpressionCombiner.True<{0}>();", target.EntityFullName);
             cb.CloseBrace();
@@ -132,7 +191,7 @@ partial class FilterGenerator
                 {
                     var exprType = $"global::System.Linq.Expressions.Expression<global::System.Func<{target.EntityFullName}, bool>>";
                     cb.AppendFormatLine("{0}? __predicate = null;", exprType);
-                    EmitRuleBlocks(cb, target, isQueryableMode: false);
+                    EmitRuleBlocks(cb, target, RuleEmitMode.Expression);
                     cb.AppendLine();
                     cb.AppendLine("if (__predicate is not null)");
                     cb.OpenBrace();
@@ -141,7 +200,7 @@ partial class FilterGenerator
                 }
                 else
                 {
-                    EmitRuleBlocks(cb, target, isQueryableMode: true);
+                    EmitRuleBlocks(cb, target, RuleEmitMode.Queryable);
                 }
             }
 
@@ -150,10 +209,53 @@ partial class FilterGenerator
             cb.CloseBrace();
         }
 
-        private static void EmitRuleBlocks(CodeBuilder cb, EntityTargetSpec target, bool isQueryableMode)
+        private static void EmitIsMatchMethod(CodeBuilder cb, EntityTargetSpec target)
+        {
+            cb.AppendLine("/// <inheritdoc/>");
+            cb.AppendFormatLine("public bool IsMatch({0} entity)", target.EntityFullName);
+            cb.OpenBrace();
+            if (!target.IsEntityValueType)
+            {
+                cb.AppendLine("if (entity is null)");
+                cb.OpenBrace();
+                cb.AppendLine("throw new global::System.ArgumentNullException(nameof(entity));");
+                cb.CloseBrace();
+            }
+
+            if (target.Rules.IsEmpty)
+            {
+                if (!target.IsEntityValueType)
+                {
+                    cb.AppendLine();
+                }
+
+                cb.AppendLine("return true;");
+                cb.CloseBrace();
+                return;
+            }
+
+            if (!target.IsEntityValueType)
+            {
+                cb.AppendLine();
+            }
+
+            cb.AppendLine("var x = entity;");
+            if (target.DefaultLogicValue == 1) // CombineLogic.Or
+            {
+                cb.AppendLine("var __anyActive = false;");
+            }
+
+            EmitRuleBlocks(cb, target, RuleEmitMode.InMemoryMatch);
+            cb.AppendLine();
+            cb.AppendLine(target.DefaultLogicValue == 1 ? "return !__anyActive;" : "return true;");
+            cb.CloseBrace();
+        }
+
+        private static void EmitRuleBlocks(CodeBuilder cb, EntityTargetSpec target, RuleEmitMode mode)
         {
             var exprType = $"global::System.Linq.Expressions.Expression<global::System.Func<{target.EntityFullName}, bool>>";
-            var topCombiner = target.DefaultLogicValue == 1 ? "Or" : "And";
+            var isTopOr = target.DefaultLogicValue == 1;
+            var topCombiner = isTopOr ? "Or" : "And";
             var groupLogicMap = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var grp in target.Groups)
             {
@@ -169,7 +271,15 @@ partial class FilterGenerator
                 {
                     var gVar = $"__grp{groupIdx++}";
                     groupVars[gName] = gVar;
-                    cb.AppendFormatLine("{0}? {1} = null;", exprType, gVar);
+                    if (mode == RuleEmitMode.InMemoryMatch)
+                    {
+                        cb.AppendFormatLine("var {0}Active = false;", gVar);
+                        cb.AppendFormatLine("var {0}Match = false;", gVar);
+                    }
+                    else
+                    {
+                        cb.AppendFormatLine("{0}? {1} = null;", exprType, gVar);
+                    }
                 }
             }
 
@@ -177,38 +287,102 @@ partial class FilterGenerator
             foreach (var rule in target.Rules)
             {
                 cb.AppendLine();
-                EmitSingleRule(cb, target.EntityFullName, rule, ruleIndex++, isQueryableMode, topCombiner, groupVars, groupLogicMap);
+                EmitSingleRule(cb, target.EntityFullName, rule, ruleIndex++, mode, isTopOr, topCombiner, groupVars, groupLogicMap);
             }
 
             foreach (var kvp in groupVars)
             {
                 var gVar = kvp.Value;
                 cb.AppendLine();
-                cb.AppendFormatLine("if ({0} is not null)", gVar);
-                cb.OpenBrace();
-                if (isQueryableMode)
+                if (mode == RuleEmitMode.InMemoryMatch)
                 {
-                    cb.AppendFormatLine("query = global::System.Linq.Queryable.Where(query, {0});", gVar);
+                    if (isTopOr)
+                    {
+                        cb.AppendFormatLine("if ({0}Active)", gVar);
+                        cb.OpenBrace();
+                        cb.AppendLine("__anyActive = true;");
+                        cb.AppendFormatLine("if ({0}Match)", gVar);
+                        cb.OpenBrace();
+                        cb.AppendLine("return true;");
+                        cb.CloseBrace();
+                        cb.CloseBrace();
+                    }
+                    else
+                    {
+                        cb.AppendFormatLine("if ({0}Active && !{0}Match)", gVar);
+                        cb.OpenBrace();
+                        cb.AppendLine("return false;");
+                        cb.CloseBrace();
+                    }
                 }
                 else
                 {
-                    cb.AppendFormatLine("__predicate = global::Ling.Filter.Expressions.ExpressionCombiner.{0}(__predicate, {1});", topCombiner, gVar);
-                }
+                    cb.AppendFormatLine("if ({0} is not null)", gVar);
+                    cb.OpenBrace();
+                    if (mode == RuleEmitMode.Queryable)
+                    {
+                        cb.AppendFormatLine("query = global::System.Linq.Queryable.Where(query, {0});", gVar);
+                    }
+                    else
+                    {
+                        cb.AppendFormatLine("__predicate = global::Ling.Filter.Expressions.ExpressionCombiner.{0}(__predicate, {1});", topCombiner, gVar);
+                    }
 
-                cb.CloseBrace();
+                    cb.CloseBrace();
+                }
             }
         }
 
-        private static void EmitAppendLambda(
+        private static void EmitAppendPredicate(
             CodeBuilder cb,
             string entityFullName,
-            string lambdaText,
-            bool isQueryableMode,
+            string bodyOrExpression,
+            bool isRawExpressionVariable,
+            RuleEmitMode mode,
+            bool isTopOr,
             string topCombiner,
             string? groupName,
             Dictionary<string, string> groupVars,
             Dictionary<string, int> groupLogicMap)
         {
+            if (mode == RuleEmitMode.InMemoryMatch)
+            {
+                var conditionExpr = isRawExpressionVariable ? $"{bodyOrExpression}.Compile()(x)" : bodyOrExpression;
+                if (groupName is not null && groupVars.TryGetValue(groupName, out var gVarMatch))
+                {
+                    var grpLogic = groupLogicMap.TryGetValue(groupName, out var gl) ? gl : 1;
+                    cb.AppendFormatLine("if (!{0}Active)", gVarMatch);
+                    cb.OpenBrace();
+                    cb.AppendFormatLine("{0}Active = true;", gVarMatch);
+                    cb.AppendFormatLine("{0}Match = ({1});", gVarMatch, conditionExpr);
+                    cb.CloseBrace();
+                    cb.AppendFormatLine(grpLogic == 0 ? "else if ({0}Match)" : "else if (!{0}Match)", gVarMatch);
+                    cb.OpenBrace();
+                    cb.AppendFormatLine("{0}Match = ({1});", gVarMatch, conditionExpr);
+                    cb.CloseBrace();
+                    return;
+                }
+
+                if (isTopOr)
+                {
+                    cb.AppendLine("__anyActive = true;");
+                    cb.AppendFormatLine("if ({0})", conditionExpr);
+                    cb.OpenBrace();
+                    cb.AppendLine("return true;");
+                    cb.CloseBrace();
+                }
+                else
+                {
+                    cb.AppendFormatLine("if (!({0}))", conditionExpr);
+                    cb.OpenBrace();
+                    cb.AppendLine("return false;");
+                    cb.CloseBrace();
+                }
+
+                return;
+            }
+
+            var lambdaText = isRawExpressionVariable ? bodyOrExpression : $"x => {bodyOrExpression}";
             if (groupName is not null && groupVars.TryGetValue(groupName, out var gVar))
             {
                 var logic = groupLogicMap.TryGetValue(groupName, out var l) ? l : 1;
@@ -222,7 +396,7 @@ partial class FilterGenerator
                 return;
             }
 
-            if (isQueryableMode)
+            if (mode == RuleEmitMode.Queryable)
             {
                 cb.AppendFormatLine("query = global::System.Linq.Queryable.Where(query, {0});", lambdaText);
             }
@@ -241,7 +415,8 @@ partial class FilterGenerator
             string entityFullName,
             FilterRuleSpec rule,
             int idx,
-            bool isQueryableMode,
+            RuleEmitMode mode,
+            bool isTopOr,
             string topCombiner,
             Dictionary<string, string> groupVars,
             Dictionary<string, int> groupLogicMap)
@@ -254,20 +429,20 @@ partial class FilterGenerator
                     cb.AppendFormatLine("var {0} = this.{1}();", vCustom, rule.MemberName);
                     cb.AppendFormatLine("if ({0} is not null)", vCustom);
                     cb.OpenBrace();
-                    EmitAppendLambda(cb, entityFullName, vCustom, isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+                    EmitAppendPredicate(cb, entityFullName, vCustom, isRawExpressionVariable: true, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
                     cb.CloseBrace();
                     break;
                 }
 
                 case FilterRuleKind.String:
                 {
-                    var check = BuildStringCheckCondition($"this.{rule.MemberName}", rule.StringIgnorePolicy);
+                    var check = BuildStringCheckCondition($"this.{rule.MemberName}", rule.StringIgnorePolicy, rule.TrimString);
                     cb.AppendFormatLine("if ({0})", check);
                     cb.OpenBrace();
                     var vName = $"__v{idx}";
                     cb.AppendFormatLine("var {0} = {1};", vName, BuildStringLocalValue($"this.{rule.MemberName}", rule.TrimString, rule.CaseInsensitive));
                     var body = BuildStringPredicateBody("x", rule.TargetPath, vName, rule.StringMode, rule.CaseInsensitive);
-                    EmitAppendLambda(cb, entityFullName, $"x => {body}", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+                    EmitAppendPredicate(cb, entityFullName, body, isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
                     cb.CloseBrace();
                     break;
                 }
@@ -276,7 +451,7 @@ partial class FilterGenerator
                 {
                     var isStringMember = rule.MemberUnwrappedTypeFullName == "string";
                     var openGuard = isStringMember
-                        ? BuildStringCheckCondition($"this.{rule.MemberName}", rule.StringIgnorePolicy)
+                        ? BuildStringCheckCondition($"this.{rule.MemberName}", rule.StringIgnorePolicy, rule.TrimString)
                         : BuildScalarActivationGuard(rule);
 
                     if (openGuard is not null)
@@ -312,7 +487,7 @@ partial class FilterGenerator
 
                     var joiner = rule.CombineLogicValue == 0 ? " && " : " || ";
                     var combinedBody = string.Join(joiner, subBodies);
-                    EmitAppendLambda(cb, entityFullName, $"x => {combinedBody}", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+                    EmitAppendPredicate(cb, entityFullName, combinedBody, isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
                     cb.CloseBrace();
                     break;
                 }
@@ -334,14 +509,14 @@ partial class FilterGenerator
                     cb.AppendFormatLine("var {0} = {1};", vName, BuildScalarUnwrappedAccess(rule));
                     var opSym = CompareOpSymbol(rule.CompareOp);
                     var body = BuildComparePredicateBody("x", rule.TargetPath, vName, opSym, isNegated: rule.CompareOp == 1);
-                    EmitAppendLambda(cb, entityFullName, $"x => {body}", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+                    EmitAppendPredicate(cb, entityFullName, body, isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
                     cb.CloseBrace();
                     break;
                 }
 
                 case FilterRuleKind.Range:
                 {
-                    EmitRangeFilterRule(cb, entityFullName, rule, idx, isQueryableMode, topCombiner, groupVars, groupLogicMap);
+                    EmitRangeFilterRule(cb, entityFullName, rule, idx, mode, isTopOr, topCombiner, groupVars, groupLogicMap);
                     break;
                 }
 
@@ -365,7 +540,7 @@ partial class FilterGenerator
                     {
                         var opSym = CompareOpSymbol(rule.CompareOp);
                         var exactBody = BuildComparePredicateBody("x", rule.TargetPath, rawVar, opSym, isNegated: rule.CompareOp == 1);
-                        EmitAppendLambda(cb, entityFullName, $"x => {exactBody}", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+                        EmitAppendPredicate(cb, entityFullName, exactBody, isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
                     }
                     else
                     {
@@ -384,7 +559,7 @@ partial class FilterGenerator
                             precisionEnumLiteral);
 
                         var dateBody = BuildDatePrecisionPredicateBody("x", rule.TargetPath, startVar, endVar, rule.CompareOp, isTimeOnly);
-                        EmitAppendLambda(cb, entityFullName, $"x => {dateBody}", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+                        EmitAppendPredicate(cb, entityFullName, dateBody, isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
                     }
 
                     cb.CloseBrace();
@@ -398,7 +573,7 @@ partial class FilterGenerator
                     EmitOpenCollectionCheck(cb, rule, vColl, out var closeDepth);
                     var isNotIn = rule.Kind == FilterRuleKind.NotIn;
                     var inBody = BuildContainmentPredicateBody("x", rule.TargetPath, vColl, rule.IsCollectionElementNullableValueType, isNotIn);
-                    EmitAppendLambda(cb, entityFullName, $"x => {inBody}", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+                    EmitAppendPredicate(cb, entityFullName, inBody, isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
                     for (var c = 0; c < closeDepth; c++)
                     {
                         cb.CloseBrace();
@@ -409,7 +584,7 @@ partial class FilterGenerator
 
                 case FilterRuleKind.Collection:
                 {
-                    EmitCollectionFilterRule(cb, entityFullName, rule, idx, isQueryableMode, topCombiner, groupVars, groupLogicMap);
+                    EmitCollectionFilterRule(cb, entityFullName, rule, idx, mode, isTopOr, topCombiner, groupVars, groupLogicMap);
                     break;
                 }
 
@@ -434,11 +609,11 @@ partial class FilterGenerator
 
                     cb.AppendFormatLine("if ({0})", vBool);
                     cb.OpenBrace();
-                    EmitAppendLambda(cb, entityFullName, $"x => {(trueMeansNotNull ? notNullBody : isNullBody)}", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+                    EmitAppendPredicate(cb, entityFullName, trueMeansNotNull ? notNullBody : isNullBody, isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
                     cb.CloseBrace();
                     cb.AppendLine("else");
                     cb.OpenBrace();
-                    EmitAppendLambda(cb, entityFullName, $"x => {(trueMeansNotNull ? isNullBody : notNullBody)}", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+                    EmitAppendPredicate(cb, entityFullName, trueMeansNotNull ? isNullBody : notNullBody, isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
                     cb.CloseBrace();
 
                     cb.CloseBrace();
@@ -473,7 +648,7 @@ partial class FilterGenerator
                     }
 
                     var flagsBody = BuildFlagsPredicateBody("x", rule.TargetPath, maskVar, underlying, rule.FlagsModeValue);
-                    EmitAppendLambda(cb, entityFullName, $"x => {flagsBody}", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+                    EmitAppendPredicate(cb, entityFullName, flagsBody, isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
 
                     if (rule.IgnoreDefaultValue)
                     {
@@ -491,7 +666,8 @@ partial class FilterGenerator
             string entityFullName,
             FilterRuleSpec rule,
             int idx,
-            bool isQueryableMode,
+            RuleEmitMode mode,
+            bool isTopOr,
             string topCombiner,
             Dictionary<string, string> groupVars,
             Dictionary<string, int> groupLogicMap)
@@ -540,21 +716,21 @@ partial class FilterGenerator
             EmitRangeBoundLocal(cb, rVar, "Max", maxVar, hasDatePrecision, helperMethod, precisionEnumLiteral, useEndOfBucket: rule.MaxInclusive);
             var minBodyBoth = BuildComparePredicateBody("x", rule.TargetPath, minVar, minOp, isNegated: false);
             var maxBodyBoth = BuildComparePredicateBody("x", rule.TargetPath, maxVar, maxOp, isNegated: false);
-            EmitAppendLambda(cb, entityFullName, $"x => ({minBodyBoth}) && ({maxBodyBoth})", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+            EmitAppendPredicate(cb, entityFullName, $"({minBodyBoth}) && ({maxBodyBoth})", isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
             cb.CloseBrace();
 
             cb.AppendFormatLine("else if ({0}.Min.HasValue)", rVar);
             cb.OpenBrace();
             EmitRangeBoundLocal(cb, rVar, "Min", minVar, hasDatePrecision, helperMethod, precisionEnumLiteral, useEndOfBucket: !rule.MinInclusive);
             var minBodyOnly = BuildComparePredicateBody("x", rule.TargetPath, minVar, minOp, isNegated: false);
-            EmitAppendLambda(cb, entityFullName, $"x => {minBodyOnly}", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+            EmitAppendPredicate(cb, entityFullName, minBodyOnly, isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
             cb.CloseBrace();
 
             cb.AppendFormatLine("else if ({0}.Max.HasValue)", rVar);
             cb.OpenBrace();
             EmitRangeBoundLocal(cb, rVar, "Max", maxVar, hasDatePrecision, helperMethod, precisionEnumLiteral, useEndOfBucket: rule.MaxInclusive);
             var maxBodyOnly = BuildComparePredicateBody("x", rule.TargetPath, maxVar, maxOp, isNegated: false);
-            EmitAppendLambda(cb, entityFullName, $"x => {maxBodyOnly}", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+            EmitAppendPredicate(cb, entityFullName, maxBodyOnly, isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
             cb.CloseBrace();
 
             cb.CloseBrace();
@@ -603,7 +779,8 @@ partial class FilterGenerator
             string entityFullName,
             FilterRuleSpec rule,
             int idx,
-            bool isQueryableMode,
+            RuleEmitMode mode,
+            bool isTopOr,
             string topCombiner,
             Dictionary<string, string> groupVars,
             Dictionary<string, int> groupLogicMap)
@@ -619,7 +796,7 @@ partial class FilterGenerator
             }
             else if (isStringDto)
             {
-                var check = BuildStringCheckCondition($"this.{rule.MemberName}", rule.StringIgnorePolicy);
+                var check = BuildStringCheckCondition($"this.{rule.MemberName}", rule.StringIgnorePolicy, rule.TrimString);
                 cb.AppendFormatLine("if ({0})", check);
                 cb.OpenBrace();
                 cb.AppendFormatLine("var {0} = {1};", vName, BuildStringLocalValue($"this.{rule.MemberName}", rule.TrimString, rule.CaseInsensitive));
@@ -684,13 +861,21 @@ partial class FilterGenerator
                 _ => $"global::System.Linq.Enumerable.Any({collAccess}, {itemParam} => {itemPredicate})",
             };
 
+            // In direct C# IsMatch mode (not EF Core SQL translation), also guard the collection reference itself against null POCOs
+            if (mode == RuleEmitMode.InMemoryMatch && rule.TargetPath.Segments[^1].IsReferenceType)
+            {
+                quantifierCall = rule.QuantifierValue == 2
+                    ? $"({collAccess} is null || {quantifierCall})"
+                    : $"({collAccess} is not null && {quantifierCall})";
+            }
+
             var fullLambdaBody = string.IsNullOrEmpty(navGuard)
                 ? quantifierCall
                 : rule.QuantifierValue == 2
                     ? $"{NegateNavGuard("x", rule.TargetPath)} || {quantifierCall}"
                     : $"{navGuard} && {quantifierCall}";
 
-            EmitAppendLambda(cb, entityFullName, $"x => {fullLambdaBody}", isQueryableMode, topCombiner, rule.GroupName, groupVars, groupLogicMap);
+            EmitAppendPredicate(cb, entityFullName, fullLambdaBody, isRawExpressionVariable: false, mode, isTopOr, topCombiner, rule.GroupName, groupVars, groupLogicMap);
 
             for (var c = 0; c < closeDepth; c++)
             {
@@ -701,6 +886,7 @@ partial class FilterGenerator
         private static void EmitApplySortMethod(CodeBuilder cb, EntityTargetSpec target)
         {
             var queryType = $"global::System.Linq.IQueryable<{target.EntityFullName}>";
+            var orderedType = $"global::System.Linq.IOrderedQueryable<{target.EntityFullName}>";
 
             cb.AppendLine("/// <inheritdoc/>");
             cb.AppendFormatLine("public {0} ApplySort({0} query)", queryType);
@@ -711,26 +897,89 @@ partial class FilterGenerator
             cb.CloseBrace();
             cb.AppendLine();
 
+            cb.AppendLine("if (!string.IsNullOrWhiteSpace(this.SortBy))");
+            cb.OpenBrace();
+            cb.AppendLine("var __enumerator = global::Ling.Filter.SortOrder.Enumerate(this.SortBy, this.SortDescending);");
+
             if (!target.SortFields.IsEmpty)
             {
-                cb.AppendLine("if (!string.IsNullOrWhiteSpace(this.SortBy))");
-                cb.OpenBrace();
-                cb.AppendLine("switch (this.SortBy!.Trim().ToLowerInvariant())");
-                cb.OpenBrace();
-
-                foreach (var sf in target.SortFields)
+                cb.AppendFormatLine("{0}? __ordered = null;", orderedType);
+                var useBitmask = target.SortFields.Length <= 64;
+                if (useBitmask)
                 {
+                    cb.AppendLine("ulong __seen = 0UL;");
+                }
+                else
+                {
+                    cb.AppendLine("var __seen = new global::System.Collections.Generic.HashSet<int>();");
+                }
+
+                cb.AppendLine("while (__enumerator.MoveNext())");
+                cb.OpenBrace();
+                cb.AppendLine("var __seg = __enumerator.Current;");
+
+                for (var i = 0; i < target.SortFields.Length; i++)
+                {
+                    var sf = target.SortFields[i];
                     var (_, access) = BuildPathAccessAndGuard("x", sf.TargetPath);
-                    cb.AppendFormatLine("case \"{0}\":", sf.SortKeyLowerInvariant.Replace("\\", "\\\\").Replace("\"", "\\\""));
+                    var escapedKey = sf.SortKeyLowerInvariant.Replace("\\", "\\\\").Replace("\"", "\\\"");
+                    var prefix = i == 0 ? "if" : "else if";
+
+                    cb.AppendFormatLine("{0} (__seg.FieldEquals(\"{1}\"))", prefix, escapedKey);
+                    cb.OpenBrace();
+
+                    if (useBitmask)
+                    {
+                        cb.AppendFormatLine("if ((__seen & (1UL << {0})) == 0UL)", i);
+                        cb.OpenBrace();
+                        cb.AppendFormatLine("__seen |= 1UL << {0};", i);
+                    }
+                    else
+                    {
+                        cb.AppendFormatLine("if (__seen.Add({0}))", i);
+                        cb.OpenBrace();
+                    }
+
                     cb.AppendFormatLine(
-                        "    return this.SortDescending ? global::System.Linq.Queryable.OrderByDescending(query, x => {0}) : global::System.Linq.Queryable.OrderBy(query, x => {0});",
+                        "__ordered = __ordered is null ? (__seg.Descending ? global::System.Linq.Queryable.OrderByDescending(query, x => {0}) : global::System.Linq.Queryable.OrderBy(query, x => {0})) : (__seg.Descending ? global::System.Linq.Queryable.ThenByDescending(__ordered, x => {0}) : global::System.Linq.Queryable.ThenBy(__ordered, x => {0}));",
                         access);
+                    cb.CloseBrace();
+                    cb.CloseBrace();
+                }
+
+                if (target.ThrowOnUnknownSortField)
+                {
+                    cb.AppendLine("else");
+                    cb.OpenBrace();
+                    cb.AppendFormatLine(
+                        "throw new global::System.ArgumentException($\"Sort field '{{__seg.FieldString}}' is not an allowed sort field for '{0}'.\", nameof(query));",
+                        target.EntitySimpleName);
+                    cb.CloseBrace();
                 }
 
                 cb.CloseBrace();
+                cb.AppendLine("if (__ordered is not null)");
+                cb.OpenBrace();
+                cb.AppendLine("return __ordered;");
                 cb.CloseBrace();
-                cb.AppendLine();
             }
+            else
+            {
+                // Still validate syntax (and enforce ThrowOnUnknownSortField if enabled) even when whitelist is empty
+                cb.AppendLine("while (__enumerator.MoveNext())");
+                cb.OpenBrace();
+                if (target.ThrowOnUnknownSortField)
+                {
+                    cb.AppendFormatLine(
+                        "throw new global::System.ArgumentException($\"Sort field '{{__enumerator.Current.FieldString}}' is not an allowed sort field for '{0}'.\", nameof(query));",
+                        target.EntitySimpleName);
+                }
+
+                cb.CloseBrace();
+            }
+
+            cb.CloseBrace();
+            cb.AppendLine();
 
             if (!target.DefaultSorts.IsEmpty)
             {
@@ -744,16 +993,16 @@ partial class FilterGenerator
                 }
                 else
                 {
-                    cb.AppendFormatLine("var __ordered = global::System.Linq.Queryable.{0}(query, x => {1});", firstOrderMethod, firstAccess);
+                    cb.AppendFormatLine("var __defaultOrdered = global::System.Linq.Queryable.{0}(query, x => {1});", firstOrderMethod, firstAccess);
                     for (var i = 1; i < target.DefaultSorts.Length; i++)
                     {
                         var nextSort = target.DefaultSorts[i];
                         var (_, nextAccess) = BuildPathAccessAndGuard("x", nextSort.TargetPath);
                         var thenMethod = nextSort.Descending ? "ThenByDescending" : "ThenBy";
-                        cb.AppendFormatLine("__ordered = global::System.Linq.Queryable.{0}(__ordered, x => {1});", thenMethod, nextAccess);
+                        cb.AppendFormatLine("__defaultOrdered = global::System.Linq.Queryable.{0}(__defaultOrdered, x => {1});", thenMethod, nextAccess);
                     }
 
-                    cb.AppendLine("return __ordered;");
+                    cb.AppendLine("return __defaultOrdered;");
                 }
             }
             else
@@ -791,9 +1040,9 @@ partial class FilterGenerator
             }
         }
 
-        private static string BuildStringCheckCondition(string propExpr, int ignorePolicy) => ignorePolicy switch
+        private static string BuildStringCheckCondition(string propExpr, int ignorePolicy, bool trim) => ignorePolicy switch
         {
-            1 => $"!string.IsNullOrEmpty({propExpr})",
+            1 => trim ? $"!string.IsNullOrWhiteSpace({propExpr})" : $"!string.IsNullOrEmpty({propExpr})",
             2 => $"{propExpr} is not null",
             _ => $"!string.IsNullOrWhiteSpace({propExpr})",
         };
@@ -943,6 +1192,22 @@ partial class FilterGenerator
                     return string.IsNullOrEmpty(navGuard) ? core : $"{navGuard} && {core}";
                 }
 
+                case 6: // NotStartsWith
+                {
+                    var core = $"{leaf} == null || !{strTarget}.StartsWith({vVar})";
+                    return string.IsNullOrEmpty(navGuard)
+                        ? core
+                        : $"{NegateNavGuard(rootParam, path)} || {core}";
+                }
+
+                case 7: // NotEndsWith
+                {
+                    var core = $"{leaf} == null || !{strTarget}.EndsWith({vVar})";
+                    return string.IsNullOrEmpty(navGuard)
+                        ? core
+                        : $"{NegateNavGuard(rootParam, path)} || {core}";
+                }
+
                 default:
                     return $"{leaf} == {vVar}";
             }
@@ -959,6 +1224,8 @@ partial class FilterGenerator
                 3 => $"{itemParam} == null || !{strTarget}.Contains({vVar})",
                 4 => $"{itemParam} != null && {strTarget}.StartsWith({vVar})",
                 5 => $"{itemParam} != null && {strTarget}.EndsWith({vVar})",
+                6 => $"{itemParam} == null || !{strTarget}.StartsWith({vVar})",
+                7 => $"{itemParam} == null || !{strTarget}.EndsWith({vVar})",
                 _ => $"{itemParam} == {vVar}",
             };
         }

@@ -10,7 +10,7 @@ namespace Ling.Filter.Annotations;
 /// so end-of-day filter inputs naturally include the entire calendar day.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed class DateFilterAttribute : FilterBaseAttribute
 {
     /// <summary>

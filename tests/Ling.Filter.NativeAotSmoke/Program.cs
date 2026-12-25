@@ -10,16 +10,15 @@ var items = new[]
 var filter = new SmokeProductFilter
 {
     Name = "Keyboard",
-    Price = ValueRange<decimal>.Between(100m, 300m),
+    Price = (100m, 300m),
     CreatedAt = new DateTime(2026, 11, 18),
-    SortBy = "Price",
+    SortBy = SortOrder.Desc(nameof(SmokeProduct.Price)).ThenAsc(nameof(SmokeProduct.Id)),
     Page = 1,
     PageSize = 5,
 };
 
-var predicate = filter.ToExpression().Compile();
-var matched = items.Where(predicate).ToArray();
-if (matched.Length != 1 || matched[0].Id != 1)
+var matched = items.ApplyFilter(filter).ApplyPaging(filter).ToArray();
+if (matched.Length != 1 || matched[0].Id != 1 || !filter.IsMatch(items[0]) || filter.IsMatch(items[1]))
 {
     throw new InvalidOperationException("Smoke filter check failed.");
 }

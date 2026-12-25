@@ -4,7 +4,7 @@ namespace Ling.Filter.Annotations;
 /// Registers an additional or aliased sortable field on a filter model implementing <see cref="ISortable{TEntity}"/>,
 /// or customizes how a property name maps to an entity sort path.
 /// </summary>
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Property, AllowMultiple = true, Inherited = true)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = true, Inherited = true)]
 public sealed class SortFieldAttribute : Attribute
 {
     /// <summary>

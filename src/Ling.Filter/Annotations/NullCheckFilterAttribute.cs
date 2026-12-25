@@ -7,7 +7,7 @@ namespace Ling.Filter.Annotations;
 /// generates <c>x.ShippedAt != null</c> when <c>true</c>, <c>x.ShippedAt == null</c> when <c>false</c>, and is skipped when <c>null</c>.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed class NullCheckFilterAttribute : FilterBaseAttribute
 {
     /// <summary>

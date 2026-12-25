@@ -8,7 +8,7 @@ namespace Ling.Filter.Annotations;
 /// <see cref="StringFilterMode.StartsWith"/>, and <see cref="StringFilterMode.EndsWith"/>.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed class StringFilterAttribute : FilterBaseAttribute
 {
     /// <summary>

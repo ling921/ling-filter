@@ -294,4 +294,37 @@ public sealed class FilterPropertyAttributeAnalyzerTests
 
         await CSharpAnalyzerVerifier<FilterPropertyAttributeAnalyzer>.VerifyAnalyzerAsync(source, d0, d1);
     }
+
+    [Fact]
+    public async Task ValidatesPositionalRecordParameterAttributes_WithoutPropertyTargetPrefix_AndDetectsConflicts()
+    {
+        const string source = """
+            using Ling.Filter;
+            using Ling.Filter.Annotations;
+
+            public class User { public string Name { get; set; } = ""; public int Age { get; set; } }
+
+            public partial record UserRecordFilter(
+                [{|#0:StringFilter(StringFilterMode.Contains, "MissingTarget")|}] string? BadPath,
+                [{|#1:StringFilter|}] int WrongType,
+                [StringFilter] [property: CompareFilter] string? {|#2:ConflictingParam|}) : IFilterable<User>;
+            """;
+
+        var d0 = CSharpAnalyzerVerifier<FilterPropertyAttributeAnalyzer>
+            .Diagnostic(DiagnosticDescriptors.TargetPropertyPathNotFound)
+            .WithLocation(0)
+            .WithArguments("MissingTarget", "User", "MissingTarget");
+
+        var d1 = CSharpAnalyzerVerifier<FilterPropertyAttributeAnalyzer>
+            .Diagnostic(DiagnosticDescriptors.AttributeIncompatibleWithPropertyType)
+            .WithLocation(1)
+            .WithArguments("StringFilterAttribute", "WrongType", "int", "expected 'string'");
+
+        var d2 = CSharpAnalyzerVerifier<FilterPropertyAttributeAnalyzer>
+            .Diagnostic(DiagnosticDescriptors.ConflictingFilterAttributes)
+            .WithLocation(2)
+            .WithArguments("ConflictingParam", "StringFilterAttribute, CompareFilterAttribute");
+
+        await CSharpAnalyzerVerifier<FilterPropertyAttributeAnalyzer>.VerifyAnalyzerAsync(source, d0, d1, d2);
+    }
 }

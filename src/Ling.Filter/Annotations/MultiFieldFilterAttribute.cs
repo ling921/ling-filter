@@ -7,7 +7,7 @@ namespace Ling.Filter.Annotations;
 /// Example: <c>[MultiFieldFilter(nameof(User.Name), nameof(User.Email), "Department.Name")]</c>.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed class MultiFieldFilterAttribute : Attribute
 {
     /// <summary>

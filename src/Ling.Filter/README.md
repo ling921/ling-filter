@@ -2,7 +2,7 @@
 
 [Project documentation](https://github.com/ling921/ling-filter#readme) | [简体中文](https://github.com/ling921/ling-filter/blob/master/src/Ling.Filter/README.zh-CN.md)
 
-`Ling.Filter` is a zero-reflection, compile-time strongly-typed LINQ `Expression<Func<TEntity, bool>>` and EF Core `IQueryable<TEntity>` filter, sort, and pagination source generator, with bundled Roslyn analyzers and code fixes.
+`Ling.Filter` is a zero-reflection, compile-time strongly-typed LINQ `Expression<Func<TEntity, bool>>`, EF Core `IQueryable<TEntity>`, and in-memory `IsMatch` filter, multi-field sort, and pagination source generator, with bundled Roslyn analyzers and code fixes.
 
 ## Installation
 
@@ -12,7 +12,7 @@ dotnet add package Ling.Filter
 
 ## Quick Start
 
-Mark your filter DTO as `partial` and implement `IFilterable<TEntity>`, `ISortable<TEntity>`, and/or `IPagedFilter`:
+Mark your filter DTO or `record` as `partial` and implement `IFilterable<TEntity>`, `ISortable<TEntity>`, and/or `IPagedFilter` (`SortBy`, `SortDescending`, `Page`, and `PageSize` are synthesized automatically when omitted):
 
 ```csharp
 using System.Linq.Expressions;
@@ -20,10 +20,15 @@ using Ling.Filter;
 using Ling.Filter.Annotations;
 
 [DefaultSort(nameof(Order.CreatedAt), Descending = true)]
+[DefaultSort(nameof(Order.Id))]
+[SortField("customerName", "Customer.Name")]
 public partial class OrderFilter : IFilterable<Order>, ISortable<Order>, IPagedFilter
 {
     [MultiFieldFilter(nameof(Order.OrderNo), "Customer.Name")]
     public string? Keyword { get; set; }
+
+    // Automatically flattened to Customer.City
+    public string? CustomerCity { get; set; }
 
     public ValueRange<decimal>? TotalAmount { get; set; }
 
@@ -37,45 +42,51 @@ public partial class OrderFilter : IFilterable<Order>, ISortable<Order>, IPagedF
 
     [NullCheckFilter(nameof(Order.ShippedAt))]
     public bool? IsShipped { get; set; }
-
-    [SortField("customerName", Target = "Customer.Name")]
-    public string? SortBy { get; set; }
-
-    public bool SortDescending { get; set; }
-    public int? Page { get; set; }
-    public int? PageSize { get; set; }
 }
 ```
 
-Apply the filter to any `IQueryable<TEntity>` or convert it directly to an `Expression<Func<TEntity, bool>>`:
+Apply the filter to `IQueryable<TEntity>`, compose `Expression<Func<TEntity, bool>>`, or evaluate directly in memory:
 
 ```csharp
+var filter = new OrderFilter
+{
+    Keyword = "Alice",
+    TotalAmount = (100m, 500m), // or ValueRange.Between(100m, 500m)
+    SortBy = SortOrder.Asc("customerName").ThenDesc(nameof(Order.CreatedAt)), // or "-CreatedAt, customerName"
+    Page = 1,
+    PageSize = 20,
+};
+
 // EF Core / LINQ IQueryable<TEntity>
 var results = await dbContext.Orders
-    .ApplyQuery(filter)
+    .ApplyQuery(filter, maxPageSize: 100)
     .ToListAsync();
-
-// Individual stages
-var filtered = dbContext.Orders.ApplyFilter(filter).ApplySort(filter).ApplyPaging(filter);
 
 // Expression tree for Repository / Specification patterns
 Expression<Func<Order, bool>> predicate = filter.ToExpression();
+
+// Native AOT friendly, zero-expression-compilation in-memory evaluation
+bool isMatch = filter.IsMatch(results[0]);
+var memoryMatches = results.ApplyFilter(filter);
 ```
 
-## Attributes & Conventions
+Positional `record` filters require no `[property: ...]` attribute prefix:
 
-- **Conventions**: Matching property names generate equality predicates; `MinXxx`/`MaxXxx` and `StartXxx`/`EndXxx` map to `>=` / `<=`; collection properties map to `InFilter`; `ValueRange<T>` maps to range bounds.
-- **`[StringFilter]`**: `Equals`, `NotEquals`, `Contains`, `NotContains`, `StartsWith`, `EndsWith`, `Trim`, `CaseInsensitive`, and blank-string ignore policies.
-- **`[CompareFilter]` / `[RangeFilter]`**: Explicit comparison operators and interval bounds.
-- **`[DateFilter]`**: Index-friendly (sargable) `[start, end)` range expansion for `Year`, `Month`, `Day`, `Hour`, `Minute`, and `Second`.
-- **`[MultiFieldFilter]` / `[FilterGroup]`**: Single keyword across multiple entity or navigation paths, and parenthesized `AND`/`OR` groups.
-- **`[InFilter]` / `[NotInFilter]` / `[CollectionFilter]`**: Collection containment and child navigation quantifiers (`Any`, `All`, `None`).
-- **`[NullCheckFilter]` / `[FlagsFilter]` / `[CustomFilter]`**: Nullable-boolean null checks, bitwise enum flags (`HasAll`, `HasAny`, `Exact`, `HasNone`), and custom `Expression<Func<TEntity, bool>>?` escape hatches.
-- **`[SortField]` / `[DefaultSort]` / `[FilterOptions]` / `[FilterIgnore]`**: Safe dynamic sorting, type-level options, and unmapped property exclusion.
+```csharp
+public partial record UserQuery(
+    [StringFilter(StringFilterMode.Contains)] string? Name = null,
+    string? DepartmentName = null)
+    : IFilterable<User>, ISortable<User>, IPagedFilter;
+```
 
-## Diagnostics
+## Highlights
 
-The bundled analyzer (`LF0001`–`LF0009`) validates `partial` modifiers, target entity and navigation paths, property/attribute type compatibility, unmapped properties, `[CustomFilter]` signatures, `[CollectionFilter]` targets, conflicting attributes, and empty `[MultiFieldFilter]` declarations at compile time, with IDE code fixes for `LF0001` and `LF0005`.
+- **Conventions & Flattening**: Same-name equality, `MinXxx`/`MaxXxx`/`StartXxx`/`EndXxx`/`XxxFrom`/`XxxTo`, plural `InFilter`, `XxxRange`, and PascalCase navigation flattening (`CustomerCity` -> `Customer.City`).
+- **`ValueRange` & `[RangeFilter]`**: Type-inferred `ValueRange.Between(...)`, tuple implicit conversions `(min, max)` / `(min, null)`, and `DatePrecision` expansion.
+- **`[StringFilter]` & `[DateFilter]`**: `Equals`, `NotEquals`, `Contains`, `NotContains`, `StartsWith`, `EndsWith`, `NotStartsWith`, `NotEndsWith`, `Trim`, `CaseInsensitive`, and Sargable `[start, end)` date buckets.
+- **`[MultiFieldFilter]`, `[FilterGroup]` & `[CollectionFilter]`**: Cross-property keyword search, parenthesized `AND`/`OR` groups, and child collection quantifiers (`Any`, `All`, `None`).
+- **`SortOrder` & `[SortField]` / `[DefaultSort]`**: Single & multi-field dynamic sorting (`"status asc, createdAt desc"`, `"-createdAt,id"`, `SortOrder.From(items)`) with strict syntax validation.
+- **Compile-Time Safety (`LF0001`–`LF0010`)**: Validates `partial` hierarchy, target paths, type compatibility, unmapped properties/record parameters, conflicting attributes, and sort target types, with IDE quick fixes.
 
 ## License
 

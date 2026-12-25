@@ -8,7 +8,7 @@ namespace Ling.Filter.Annotations;
 /// with the remaining top-level predicates using logical <c>AND</c>.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = true, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = true, Inherited = true)]
 public sealed class FilterGroupAttribute : Attribute
 {
     /// <summary>

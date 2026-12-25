@@ -5,7 +5,7 @@ namespace Ling.Filter.Annotations;
 /// <see cref="FlagsMatchMode.Exact"/>, or <see cref="FlagsMatchMode.HasNone"/>)
 /// for enum properties decorated with <see cref="FlagsAttribute"/>.
 /// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed class FlagsFilterAttribute : FilterBaseAttribute
 {
     /// <summary>

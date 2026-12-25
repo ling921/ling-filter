@@ -6,7 +6,7 @@ namespace Ling.Filter.Annotations;
 /// For example: <c>[FilterField("Department.Name")]</c>.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed class FilterFieldAttribute : FilterBaseAttribute
 {
     /// <summary>

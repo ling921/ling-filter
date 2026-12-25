@@ -5,7 +5,7 @@ English | [简体中文](README.zh-CN.md)
 [![Build](https://github.com/ling921/ling-filter/actions/workflows/test.yml/badge.svg)](https://github.com/ling921/ling-filter/actions/workflows/test.yml)
 [![NuGet](https://img.shields.io/nuget/v/Ling.Filter.svg)](https://www.nuget.org/packages/Ling.Filter/)
 
-`Ling.Filter` is a zero-reflection, compile-time strongly-typed LINQ `Expression<Func<TEntity, bool>>` and EF Core `IQueryable<TEntity>` filter, sort, and pagination source generator, with built-in Roslyn analyzers and code fixes.
+`Ling.Filter` is a zero-reflection, compile-time strongly-typed LINQ `Expression<Func<TEntity, bool>>`, EF Core `IQueryable<TEntity>`, and in-memory `IsMatch` filter, multi-field sort, and pagination source generator, with built-in Roslyn analyzers and code fixes.
 
 ## Installation
 
@@ -13,20 +13,22 @@ English | [简体中文](README.zh-CN.md)
 dotnet add package Ling.Filter
 ```
 
-The package bundles the runtime contracts (`IFilterable<TEntity>`, `ISortable<TEntity>`, `IPagedFilter`, `ValueRange<T>`, and filter attributes) together with the incremental source generator, Roslyn analyzers, and code fixes.
+The package bundles the runtime contracts (`IFilterable<TEntity>`, `ISortable<TEntity>`, `IPagedFilter`, `ValueRange<T>`, `SortOrder`, and filter attributes) together with the incremental source generator, Roslyn analyzers, and code fixes.
 
 ## Features
 
-- **Zero Reflection & Native AOT Ready**: Uses Roslyn `IIncrementalGenerator` to emit native C# closure-parameterized LINQ expressions with full EF Core SQL parameterization and query plan caching support.
-- **Rich Declarative Annotations & Smart Conventions**:
-  - **String filtering**: `Equals`, `NotEquals`, `Contains`, `NotContains`, `StartsWith`, `EndsWith`, `Trim`, `CaseInsensitive`, and blank-string ignore policies.
-  - **Numeric & comparable filtering**: `==`, `!=`, `>`, `>=`, `<`, `<=`, `MinXxx`/`MaxXxx`/`StartXxx`/`EndXxx` conventions, and `ValueRange<T>` with configurable inclusive/exclusive bounds.
-  - **Index-friendly (Sargable) date precision**: Automatically expands `Year`, `Month`, `Day`, `Hour`, `Minute`, and `Second` precision into half-open `[start, end)` range predicates instead of wrapping columns in SQL functions.
-  - **Multi-field & logical grouping**: `[MultiFieldFilter]` for cross-property/navigation keyword search and `[FilterGroup]` for parenthesized `AND`/`OR` logic across properties.
-  - **Collection & navigation quantifiers**: `[InFilter]` / `[NotInFilter]` (empty collections automatically skipped) and `[CollectionFilter]` (`Any`, `All`, `None`) for one-to-many navigations.
-  - **Null checks, bitwise flags & custom predicates**: `[NullCheckFilter]`, `[FlagsFilter]`, and `[CustomFilter]`.
-  - **Safe dynamic sorting & pagination**: Implement `ISortable<TEntity>` and `IPagedFilter` and apply everything in one call with `query.ApplyQuery(filter)`.
-- **Compile-Time Safety**: Ships with Roslyn analyzers (`LF0001`–`LF0009`) and IDE quick fixes (`CodeFixProvider`).
+- **Zero Reflection & Native AOT Ready**: Uses Roslyn `IIncrementalGenerator` to emit native closure-parameterized LINQ expressions for EF Core SQL translation alongside pure C# short-circuit `IsMatch(entity)` methods for zero-interpreter in-memory filtering.
+- **Zero Boilerplate & First-Class `record` Support**:
+  - `SortBy`, `SortDescending`, `Page`, and `PageSize` are **automatically synthesized** on `partial` models when omitted (or customizable when explicitly declared).
+  - Positional `record` and `record struct` models work out of the box **without** requiring verbose `[property: ...]` attribute targets.
+- **Rich Conventions & Declarative Annotations**:
+  - **Smart conventions & navigation flattening**: Same-name equality, `MinXxx`/`MaxXxx`/`StartXxx`/`EndXxx`/`XxxFrom`/`XxxTo`, plural `InFilter`, `XxxRange`, and automatic PascalCase single-navigation flattening (e.g., `CustomerCity` -> `Customer.City`, `MinCustomerAge` -> `Customer.Age >=`).
+  - **Ergonomic ranges**: `ValueRange.Between(100m, 500m)` type inference and direct tuple implicit conversions `(100m, 500m)` / `(100m, null)` / `Tuple.Create(...)`, plus `DatePrecision` expansion.
+  - **String filtering**: `Equals`, `NotEquals`, `Contains`, `NotContains`, `StartsWith`, `EndsWith`, `NotStartsWith`, `NotEndsWith`, `Trim`, `CaseInsensitive`, and blank-string ignore policies.
+  - **Index-friendly (Sargable) date precision**: Expands `Year`, `Month`, `Day`, `Hour`, `Minute`, and `Second` into half-open `[start, end)` intervals instead of wrapping columns in SQL functions.
+  - **Multi-field, grouping & collections**: `[MultiFieldFilter]`, `[FilterGroup]`, `[InFilter]` / `[NotInFilter]`, `[CollectionFilter]` (`Any`, `All`, `None`), `[NullCheckFilter]`, `[FlagsFilter]`, and `[CustomFilter]`.
+  - **Zero-allocation single & multi-field dynamic sorting**: Single `ISortable<TEntity>` contract natively parses `"status asc, createdAt desc"`, `"-createdAt,id"`, and `"status:asc,createdAt:desc"`, with fluent `SortOrder` / `SortItem` builders and strict syntax validation.
+- **Compile-Time Safety**: Ships with Roslyn analyzers (`LF0001`–`LF0010`) and IDE quick fixes (`CodeFixProvider`).
 
 ## Quick Start
 
@@ -36,10 +38,15 @@ using Ling.Filter;
 using Ling.Filter.Annotations;
 
 [DefaultSort(nameof(Order.CreatedAt), Descending = true)]
+[DefaultSort(nameof(Order.Id))]
+[SortField("customerName", "Customer.Name")]
 public partial class OrderFilter : IFilterable<Order>, ISortable<Order>, IPagedFilter
 {
     [MultiFieldFilter(nameof(Order.OrderNo), "Customer.Name")]
     public string? Keyword { get; set; }
+
+    // Automatically flattened to Customer.City!
+    public string? CustomerCity { get; set; }
 
     public ValueRange<decimal>? TotalAmount { get; set; }
 
@@ -54,60 +61,78 @@ public partial class OrderFilter : IFilterable<Order>, ISortable<Order>, IPagedF
     [NullCheckFilter(nameof(Order.ShippedAt))]
     public bool? IsShipped { get; set; }
 
-    [SortField("customerName", Target = "Customer.Name")]
-    public string? SortBy { get; set; }
-
-    public bool SortDescending { get; set; }
-    public int? Page { get; set; }
-    public int? PageSize { get; set; }
+    // SortBy, SortDescending, Page, and PageSize are automatically generated!
 }
 
-// Usage with EF Core IQueryable<Order>:
+var filter = new OrderFilter
+{
+    Keyword = "Alice",
+    CustomerCity = "Shanghai",
+    TotalAmount = (100m, 500m), // or ValueRange.Between(100m, 500m)
+    SortBy = SortOrder.Asc("customerName").ThenDesc(nameof(Order.CreatedAt)), // or "-CreatedAt, customerName"
+    Page = 1,
+    PageSize = 20,
+};
+
+// 1. One-call EF Core IQueryable<Order> filtering, multi-field sorting, and pagination:
 var orders = await dbContext.Orders
-    .ApplyQuery(filter)
+    .ApplyQuery(filter, maxPageSize: 100)
     .ToListAsync();
 
-// Or obtain Expression<Func<Order, bool>> for Repository / Specification patterns:
+// 2. Expression<Func<Order, bool>> for Repository / Specification composition:
 Expression<Func<Order, bool>> predicate = filter.ToExpression();
+
+// 3. Zero-expression-compilation in-memory matching (Native AOT friendly):
+bool matched = filter.IsMatch(orders[0]);
+var memoryFiltered = cachedOrders.ApplyFilter(filter);
 ```
 
-You can also apply filtering, sorting, or paging individually via `ApplyFilter`, `ApplySort`, and `ApplyPaging`.
+Positional `record` models are equally concise—no `property:` attribute prefix required:
 
-## Filter Attributes
+```csharp
+public partial record UserQuery(
+    [StringFilter(StringFilterMode.Contains)] string? Name = null,
+    string? DepartmentName = null,
+    ValueRange<int>? AgeRange = null)
+    : IFilterable<User>, ISortable<User>, IPagedFilter;
+```
+
+## Filter Attributes & Helpers
 
 | Attribute / Type | Purpose |
 | --- | --- |
-| `[StringFilter]` | String matching mode (`Contains`, `StartsWith`, `EndsWith`, `Equals`, etc.), trimming, case sensitivity, and ignore policy. |
+| `[StringFilter]` | String matching mode (`Contains`, `StartsWith`, `EndsWith`, `NotStartsWith`, `NotEndsWith`, `Equals`, etc.), trimming, case sensitivity, and ignore policy. |
 | `[CompareFilter]` | Explicit comparison operator (`Equal`, `NotEqual`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, `LessThanOrEqual`). |
-| `[RangeFilter]` / `ValueRange<T>` | Closed or half-open interval filtering with configurable bound inclusivity and optional `DatePrecision`. |
+| `[RangeFilter]` / `ValueRange` / `ValueRange<T>` | Closed or half-open interval filtering with type-inferred `ValueRange.Between(...)`, tuple implicit conversions `(min, max)`, and optional `DatePrecision`. |
 | `[DateFilter]` | Sargable `[start, end)` range expansion for `Year`, `Month`, `Day`, `Hour`, `Minute`, and `Second`. |
-| `[MultiFieldFilter]` | Matches a single keyword against multiple entity or navigation properties (`OR` / `AND`). |
-| `[FilterGroup]` | Groups multiple filter properties into a parenthesized logical sub-expression. |
+| `[MultiFieldFilter]` | Matches a single value against multiple entity or navigation properties (`OR` / `AND`). |
+| `[FilterGroup]` | Groups multiple filter properties or custom methods into a parenthesized logical sub-expression. |
 | `[InFilter]` / `[NotInFilter]` | Collection containment checks (`Contains` / `!Contains`). |
 | `[CollectionFilter]` | Navigation collection quantifiers (`Any`, `All`, `None`). |
-| `[NullCheckFilter]` | `== null` / `!= null` checks driven by a `bool?` property. |
+| `[NullCheckFilter]` | `== null` / `!= null` checks driven by a `bool` or `bool?` property. |
 | `[FlagsFilter]` | Bitwise flag matching (`HasAll`, `HasAny`, `Exact`, `HasNone`). |
-| `[CustomFilter]` | Escape hatch for custom `Expression<Func<TEntity, bool>>?` filter methods (also supports `Group`). |
-| `[SortField]` / `[DefaultSort]` | Maps allowed sort keys to entity/navigation paths and sets single or multi-level default ordering (`OrderBy`/`ThenBy`). |
-| `[FilterOptions]` / `[FilterIgnore]` | Configures type-level combination logic, string/sort defaults, or excludes unmapped DTO properties. |
+| `[CustomFilter]` | Escape hatch for custom `Expression<Func<TEntity, bool>>?` filter methods (supports `Group`). |
+| `[SortField]` / `[DefaultSort]` / `SortOrder` | Maps allowed sort keys to entity/navigation paths, sets multi-level default ordering (`OrderBy`/`ThenBy`), and converts multi-field sort criteria into `SortBy`. |
+| `[FilterOptions]` / `[FilterIgnore]` | Configures type-level logic, navigation flattening, string/sort whitelist options, or excludes unmapped DTO properties. |
 
 ## Diagnostics
 
 | ID | Summary |
 | --- | --- |
-| `LF0001` | Filter or sortable type (and any containing types) must be declared `partial` and non-generic. |
+| `LF0001` | Filter, sortable, or synthesized paged type (and any containing types) must be declared `partial` and non-generic. |
 | `LF0002` | Specified target property or navigation path does not exist or is inaccessible on the target entity. |
-| `LF0003` | Filter attribute is applied to an incompatible DTO property type. |
-| `LF0004` | Filter property type cannot be compared against the mapped target entity property type. |
-| `LF0005` | Public readable property on filter model could not be mapped to any entity property and lacks `[FilterIgnore]`. |
+| `LF0003` | Filter attribute is applied to an incompatible DTO property or record parameter type. |
+| `LF0004` | Filter property/parameter type cannot be compared with the mapped target entity property type. |
+| `LF0005` | Public readable property or positional record parameter is unmapped and lacks `[FilterIgnore]`. |
 | `LF0006` | Method marked with `[CustomFilter]` has an invalid signature. |
-| `LF0007` | `[CollectionFilter]` navigation property is not a collection or element property path is invalid. |
-| `LF0008` | Conflicting or mutually exclusive filter attributes are applied to the same property. |
-| `LF0009` | `[MultiFieldFilter]` specifies zero target fields. |
+| `LF0007` | `[CollectionFilter]` target navigation property is not a collection or element property path is invalid. |
+| `LF0008` | Conflicting filter attributes are applied to the same property or positional record parameter. |
+| `LF0009` | `[MultiFieldFilter]` specifies no target fields. |
+| `LF0010` | `[SortField]` or `[DefaultSort]` targets a non-sortable collection or complex navigation object. |
 
-## Samples
+## Sample
 
-- **[EF Core & SQLite Sample](samples/Ling.Filter.Sample)** — Demonstrates `OrderFilter` with `MultiFieldFilter`, `ValueRange<T>`, `DateFilter`, `CollectionFilter`, `NullCheckFilter`, sorting, and paging against an in-memory SQLite EF Core context.
+- **[EF Core & SQLite Sample](samples/Ling.Filter.Sample)** — Demonstrates `OrderFilter` with `MultiFieldFilter`, navigation flattening (`CustomerCity`), tuple `ValueRange<T>`, `DateFilter`, `CollectionFilter`, `NullCheckFilter`, multi-field `SortOrder`, auto-generated sort/paging properties, `IsMatch`, and parameterized SQL output.
   Run: `dotnet run --project samples/Ling.Filter.Sample`
 
 ## Development
@@ -118,7 +143,7 @@ You can also apply filtering, sorting, or paging individually via `ApplyFilter`,
 
 ## Contributing
 
-Contributions are welcome. Please open an issue or pull request and include tests for behavior changes.
+Issues and pull requests are welcome. Please include tests for behavior changes.
 
 ## License
 

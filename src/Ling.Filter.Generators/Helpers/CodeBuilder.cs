@@ -129,7 +129,6 @@ internal sealed class CodeBuilder
 
     public override string ToString()
     {
-        CloseAllBraces();
         return _sb.ToString();
     }
 

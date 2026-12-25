@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -88,5 +89,71 @@ internal static class ISymbolExtensions
 
         failureReason = null;
         return true;
+    }
+
+    /// <summary>
+    /// Returns all attributes applied directly to <paramref name="property"/> merged with any attributes applied
+    /// directly to its corresponding positional <c>record</c> / <c>record struct</c> primary constructor parameter.
+    /// </summary>
+    public static ImmutableArray<AttributeData> GetEffectivePropertyAttributes(this IPropertySymbol property)
+    {
+        var propAttrs = property.GetAttributes();
+        var paramSymbol = property.TryGetRecordPrimaryConstructorParameter();
+        if (paramSymbol is null)
+        {
+            return propAttrs;
+        }
+
+        var paramAttrs = paramSymbol.GetAttributes();
+        if (paramAttrs.IsEmpty)
+        {
+            return propAttrs;
+        }
+
+        if (propAttrs.IsEmpty)
+        {
+            return paramAttrs;
+        }
+
+        var builder = ImmutableArray.CreateBuilder<AttributeData>(propAttrs.Length + paramAttrs.Length);
+        builder.AddRange(paramAttrs);
+        builder.AddRange(propAttrs);
+        return builder.ToImmutable();
+    }
+
+    /// <summary>
+    /// Finds the corresponding primary-constructor <see cref="IParameterSymbol"/> when <paramref name="property"/>
+    /// is synthesized from (or matches) a positional <c>record</c> or <c>record struct</c> primary constructor parameter.
+    /// </summary>
+    public static IParameterSymbol? TryGetRecordPrimaryConstructorParameter(this IPropertySymbol property)
+    {
+        if (property.ContainingType is not { IsRecord: true } recordType)
+        {
+            return null;
+        }
+
+        foreach (var ctor in recordType.InstanceConstructors)
+        {
+            if (ctor.Parameters.Length == 0)
+            {
+                continue;
+            }
+
+            var isPrimaryRecordCtor = ctor.DeclaringSyntaxReferences.Any(static r => r.GetSyntax() is RecordDeclarationSyntax);
+            if (!isPrimaryRecordCtor)
+            {
+                continue;
+            }
+
+            foreach (var param in ctor.Parameters)
+            {
+                if (string.Equals(param.Name, property.Name, StringComparison.Ordinal))
+                {
+                    return param;
+                }
+            }
+        }
+
+        return null;
     }
 }

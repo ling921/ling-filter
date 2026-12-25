@@ -14,3 +14,4 @@ LF0006 | Usage | Error | CustomFilterAttribute method has an invalid signature
 LF0007 | Usage | Error | CollectionFilterAttribute target navigation or element path is invalid
 LF0008 | Usage | Error | Conflicting filter attributes applied to the same property
 LF0009 | Usage | Warning | MultiFieldFilterAttribute specifies no target fields
+LF0010 | Usage | Error | SortFieldAttribute or DefaultSortAttribute targets a non-sortable property type

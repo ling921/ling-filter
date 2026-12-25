@@ -11,12 +11,4 @@ public sealed partial class SmokeProductFilter : IFilterable<SmokeProduct>, ISor
 
     [DateFilter(DatePrecision.Day)]
     public DateTime? CreatedAt { get; set; }
-
-    public string? SortBy { get; set; }
-
-    public bool SortDescending { get; set; }
-
-    public int? Page { get; set; }
-
-    public int? PageSize { get; set; }
 }

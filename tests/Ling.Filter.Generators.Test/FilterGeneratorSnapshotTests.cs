@@ -67,8 +67,63 @@ public sealed class FilterGeneratorSnapshotTests
         Assert.Contains("partial record NestedUserFilter", nestedGenerated);
         Assert.Contains("public global::System.Linq.Expressions.Expression<global::System.Func<global::DemoApp.User, bool>> ToExpression()", nestedGenerated);
         Assert.Contains("public global::System.Linq.IQueryable<global::DemoApp.User> Apply(", nestedGenerated);
+        Assert.Contains("public bool IsMatch(global::DemoApp.User entity)", nestedGenerated);
         Assert.Contains("public global::System.Linq.IQueryable<global::DemoApp.User> ApplySort(", nestedGenerated);
+        Assert.DoesNotContain("public string? SortBy", nestedGenerated);
+        Assert.DoesNotContain("public int? Page", nestedGenerated);
         Assert.Contains("DatePrecisionHelper.GetRange", nestedGenerated);
+    }
+
+    [Fact]
+    public void SynthesizesMissingSortAndPagingProperties_AndDeduplicatesInheritedAndMultiPartDeclarations()
+    {
+        const string source = """
+            using Ling.Filter;
+
+            namespace DemoApp;
+
+            public sealed class Order { public int Id { get; set; } public string Code { get; set; } = ""; }
+
+            public abstract partial class BasePagedQuery : IPagedFilter
+            {
+            }
+
+            // First partial declaration intentionally has NO base list
+            public sealed partial class OrderQuery
+            {
+                public string? Code { get; set; }
+            }
+
+            public sealed partial class OrderQuery : BasePagedQuery, IFilterable<Order>, ISortable<Order>
+            {
+            }
+            """;
+
+        var (outputCompilation, genDiagnostics, runResult) = GeneratorTestRunner.RunGenerator(source);
+
+        Assert.Empty(genDiagnostics);
+        var compileErrors = outputCompilation.GetDiagnostics()
+            .Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
+            .ToArray();
+        Assert.Empty(compileErrors);
+
+        Assert.Equal(2, runResult.GeneratedTrees.Length);
+
+        var baseGenerated = runResult.GeneratedTrees
+            .Single(static t => t.FilePath.EndsWith("DemoApp.BasePagedQuery.Filter.g.cs", StringComparison.Ordinal))
+            .GetText()
+            .ToString();
+        Assert.Contains("public int? Page { get; set; }", baseGenerated);
+        Assert.Contains("public int? PageSize { get; set; }", baseGenerated);
+
+        var orderGenerated = runResult.GeneratedTrees
+            .Single(static t => t.FilePath.EndsWith("DemoApp.OrderQuery.Filter.g.cs", StringComparison.Ordinal))
+            .GetText()
+            .ToString();
+        Assert.Contains("public string? SortBy { get; set; }", orderGenerated);
+        Assert.Contains("public bool SortDescending { get; set; }", orderGenerated);
+        // Inherited from BasePagedQuery -> must NOT re-emit Page/PageSize on OrderQuery
+        Assert.DoesNotContain("public int? Page", orderGenerated);
     }
 
     [Fact]

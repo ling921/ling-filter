@@ -7,7 +7,7 @@ namespace Ling.Filter.Annotations;
 /// When the filter collection is <see langword="null"/> or empty, the filter condition is skipped automatically.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed class InFilterAttribute : FilterBaseAttribute
 {
     /// <summary>

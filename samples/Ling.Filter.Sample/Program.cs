@@ -43,12 +43,13 @@ await db.SaveChangesAsync();
 var filter = new OrderFilter
 {
     Keyword = "Alice",
-    TotalAmount = ValueRange<decimal>.Between(100m, 500m),
+    CustomerCity = "Shanghai",
+    TotalAmount = (100m, 500m),
     CreatedDate = new DateTime(2026, 11, 18),
     Statuses = [OrderStatus.Paid, OrderStatus.Shipped],
     ItemSkuPrefix = "PRO-",
     IsShipped = true,
-    SortBy = "customerName",
+    SortBy = SortOrder.Asc("customerName").ThenDesc(nameof(Order.CreatedAt)),
     Page = 1,
     PageSize = 10,
 };
@@ -61,5 +62,5 @@ var results = await query.ToListAsync();
 Console.WriteLine($"=== Matched Orders ({results.Count}) ===");
 foreach (var order in results)
 {
-    Console.WriteLine($"{order.OrderNo} | {order.Customer?.Name} | {order.TotalAmount:C}");
+    Console.WriteLine($"{order.OrderNo} | {order.Customer?.Name} ({order.Customer?.City}) | {order.TotalAmount:C} | InMemoryMatch={filter.IsMatch(order)}");
 }

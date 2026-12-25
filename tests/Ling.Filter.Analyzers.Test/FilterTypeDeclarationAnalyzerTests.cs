@@ -152,4 +152,52 @@ public sealed class FilterTypeDeclarationAnalyzerTests
 
         await CSharpAnalyzerVerifier<FilterTypeDeclarationAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
+
+    [Fact]
+    public async Task ReportsLF0004_LF0005_ForPositionalRecordParameters_AndLF0010_ForNonSortableSortTargets()
+    {
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+            using Ling.Filter;
+            using Ling.Filter.Annotations;
+
+            public class Dept { public string Name { get; set; } = ""; }
+            public class User
+            {
+                public int Age { get; set; }
+                public Dept? Department { get; set; }
+                public List<string> Tags { get; set; } = new();
+            }
+
+            [{|#0:DefaultSort("Tags")|}]
+            [{|#1:SortField("dept", "Department")|}]
+            public partial record UserRecordFilter(
+                string? DepartmentName,
+                Guid? {|#2:Age|},
+                string? {|#3:UnmappedRecordParam|}) : IFilterable<User>, ISortable<User>;
+            """;
+
+        var d0 = CSharpAnalyzerVerifier<FilterTypeDeclarationAnalyzer>
+            .Diagnostic(DiagnosticDescriptors.InvalidSortTargetType)
+            .WithLocation(0)
+            .WithArguments("Tags", "List<string>", "User");
+
+        var d1 = CSharpAnalyzerVerifier<FilterTypeDeclarationAnalyzer>
+            .Diagnostic(DiagnosticDescriptors.InvalidSortTargetType)
+            .WithLocation(1)
+            .WithArguments("Department", "Dept?", "User");
+
+        var d2 = CSharpAnalyzerVerifier<FilterTypeDeclarationAnalyzer>
+            .Diagnostic(DiagnosticDescriptors.FilterAndTargetTypesIncompatible)
+            .WithLocation(2)
+            .WithArguments("Age", "Guid?", "Age", "int", "types are not comparable");
+
+        var d3 = CSharpAnalyzerVerifier<FilterTypeDeclarationAnalyzer>
+            .Diagnostic(DiagnosticDescriptors.UnmappedFilterProperty)
+            .WithLocation(3)
+            .WithArguments("UnmappedRecordParam", "User");
+
+        await CSharpAnalyzerVerifier<FilterTypeDeclarationAnalyzer>.VerifyAnalyzerAsync(source, d0, d1, d2, d3);
+    }
 }

@@ -187,9 +187,23 @@ public sealed class SqliteTestFixture : IAsyncLifetime
             .Select(e => e.Id)
             .ToArray();
 
+        var isMatchIds = InMemoryEmployees
+            .Where(filter.IsMatch)
+            .OrderBy(e => e.Id)
+            .Select(e => e.Id)
+            .ToArray();
+
+        var enumerableExtIds = InMemoryEmployees
+            .ApplyFilter(filter)
+            .OrderBy(e => e.Id)
+            .Select(e => e.Id)
+            .ToArray();
+
         Assert.Equal(expectedIds, applyIds);
         Assert.Equal(expectedIds, exprIds);
         Assert.Equal(expectedIds, memoryIds);
+        Assert.Equal(expectedIds, isMatchIds);
+        Assert.Equal(expectedIds, enumerableExtIds);
 
         return sql;
     }

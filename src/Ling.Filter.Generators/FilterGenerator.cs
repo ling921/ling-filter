@@ -33,7 +33,7 @@ public sealed partial class FilterGenerator : IIncrementalGenerator
         });
     }
 
-    private static bool IsCandidateSyntax(SyntaxNode node)
+    internal static bool IsCandidateSyntax(SyntaxNode node)
     {
         return node is TypeDeclarationSyntax
         {
