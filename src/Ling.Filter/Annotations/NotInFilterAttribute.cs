@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Configures a <c>NOT IN (...)</c> exclusion filter where a collection property on the filter model
@@ -7,7 +7,7 @@ namespace Ling.Filter.Annotations;
 /// When the filter collection is <see langword="null"/> or empty, the filter condition is skipped automatically.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Class, AllowMultiple = true, Inherited = true)]
 public sealed class NotInFilterAttribute : FilterBaseAttribute
 {
     /// <summary>

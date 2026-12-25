@@ -1,4 +1,4 @@
-using Ling.Filter.Annotations;
+using Ling.Filter;
 using Ling.Filter.Test.Common;
 
 namespace Ling.Filter.Test.Filters;

@@ -17,7 +17,6 @@ Mark your filter DTO or `record` as `partial` and implement `IFilterable<TEntity
 ```csharp
 using System.Linq.Expressions;
 using Ling.Filter;
-using Ling.Filter.Annotations;
 
 [DefaultSort(nameof(Order.CreatedAt), Descending = true)]
 [DefaultSort(nameof(Order.Id))]
@@ -84,9 +83,11 @@ public partial record UserQuery(
 - **Conventions & Flattening**: Same-name equality, `MinXxx`/`MaxXxx`/`StartXxx`/`EndXxx`/`XxxFrom`/`XxxTo`, plural `InFilter`, `XxxRange`, and PascalCase navigation flattening (`CustomerCity` -> `Customer.City`).
 - **`ValueRange` & `[RangeFilter]`**: Type-inferred `ValueRange.Between(...)`, tuple implicit conversions `(min, max)` / `(min, null)`, and `DatePrecision` expansion.
 - **`[StringFilter]` & `[DateFilter]`**: `Equals`, `NotEquals`, `Contains`, `NotContains`, `StartsWith`, `EndsWith`, `NotStartsWith`, `NotEndsWith`, `Trim`, `CaseInsensitive`, and Sargable `[start, end)` date buckets.
-- **`[MultiFieldFilter]`, `[FilterGroup]` & `[CollectionFilter]`**: Cross-property keyword search, parenthesized `AND`/`OR` groups, and child collection quantifiers (`Any`, `All`, `None`).
+- **`[MultiFieldFilter]`, `[FilterGroup]` & `[CollectionFilter]`**: Cross-property keyword search, parenthesized `AND`/`OR` groups, and child collection quantifiers (`Any`, `All`, `None` — single field or nested child `IFilterable<TElement>`).
+- **Specification Pattern (`HasActiveFilter`, `And` / `Or` / `Not`, Nested Filters)**: Short-circuit `HasActiveFilter` state awareness, composable `And` / `Or` / `Not` combinators (with ad-hoc expression overloads), and nested `IFilterable<TChild>` composition on single navigations and collections.
 - **`SortOrder` & `[SortField]` / `[DefaultSort]`**: Single & multi-field dynamic sorting (`"status asc, createdAt desc"`, `"-createdAt,id"`, `SortOrder.From(items)`) with strict syntax validation.
-- **Compile-Time Safety (`LF0001`–`LF0010`)**: Validates `partial` hierarchy, target paths, type compatibility, unmapped properties/record parameters, conflicting attributes, and sort target types, with IDE quick fixes.
+- **Layered / Cross-Assembly (`[FilterProfile]` & `ISortFilter`)**: Keep query DTOs entity-agnostic in contracts projects (optionally `partial` for auto-synthesized `SortBy`/`Page`/`PageSize`) and bind them to entities via `[FilterProfile(typeof(TModel), typeof(TEntity))] public static partial class ...`.
+- **Compile-Time Safety (`LF0001`–`LF0012`)**: Validates `partial` hierarchy, target paths, type compatibility, unmapped properties/record parameters, conflicting attributes, sort target types, duplicate profiles, and profile `Member` mappings, with IDE quick fixes.
 
 ## License
 

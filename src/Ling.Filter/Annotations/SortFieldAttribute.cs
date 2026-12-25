@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Registers an additional or aliased sortable field on a filter model implementing <see cref="ISortable{TEntity}"/>,
@@ -8,7 +8,7 @@ namespace Ling.Filter.Annotations;
 public sealed class SortFieldAttribute : Attribute
 {
     /// <summary>
-    /// Gets the external sort key name matched (case-insensitively) against <see cref="ISortable{TEntity}.SortBy"/>.
+    /// Gets the external sort key name matched (case-insensitively) against <see cref="ISortFilter.SortBy"/>.
     /// </summary>
     public string Name { get; }
 

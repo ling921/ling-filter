@@ -26,16 +26,16 @@ dotnet add package Ling.Filter
   - **简洁区间筛选**：静态类 `ValueRange.Between(100m, 500m)` 自动推断泛型，并支持 `(100m, 500m)` / `(100m, null)` / `Tuple.Create(...)` 隐式转换与 `DatePrecision` 日期区间展开。
   - **字符串匹配**：`Equals`、`NotEquals`、`Contains`、`NotContains`、`StartsWith`、`EndsWith`、`NotStartsWith`、`NotEndsWith`，支持 `Trim`、`CaseInsensitive` 与空白忽略策略。
   - **索引友好（Sargable）日期精度匹配**：`Year`、`Month`、`Day`、`Hour`、`Minute`、`Second` 精度自动展开为 `[start, end)` 区间查询，避免数据库列函数导致索引失效。
-  - **组合条件、集合与逃生舱**：`[MultiFieldFilter]`、`[FilterGroup]`、`[InFilter]` / `[NotInFilter]`、`[CollectionFilter]`（`Any` / `All` / `None`）、`[NullCheckFilter]`、`[FlagsFilter]`、`[CustomFilter]`。
+  - **Specification 模式增强**：内置 `HasActiveFilter` 短路激活状态感知、可组合的 `And` / `Or` / `Not` 组合子（含临时 `Expression<Func<TEntity, bool>>` 重载），以及支持单引用导航与多条件 `[CollectionFilter]` 子查询的**嵌套子过滤器（`IFilterable<TChild>`）**。
+  - **组合条件、集合与逃生舱**：`[MultiFieldFilter]`、`[FilterGroup]`、`[InFilter]` / `[NotInFilter]`、`[CollectionFilter]`（`Any` / `All` / `None`，支持单字段或嵌套子 `IFilterable<TElement>`）、`[NullCheckFilter]`、`[FlagsFilter]`、`[CustomFilter]`。
   - **零分配单字段与多字段动态排序**：单一 `ISortable<TEntity>` 接口原生解析 `"status asc, createdAt desc"`、`"-createdAt,id"`、`"status:asc,createdAt:desc"` 等多字段排序表达式，配套 `SortOrder` / `SortItem` 构建器将多列排序一键转为 `SortBy`，并对非法语法严格抛出 `FormatException`。
-- **编译期防呆校验**：内置 `LF0001`–`LF0010` 诊断分析器与 `CodeFixProvider`（自动补全 `partial`、在常规属性或 `record` 参数上一键添加 `[FilterIgnore]`）。
+- **编译期防呆校验**：内置 `LF0001`–`LF0012` 诊断分析器与 `CodeFixProvider`（自动补全 `partial`、在常规属性或 `record` 参数上一键添加 `[FilterIgnore]`）。
 
 ## 快速开始
 
 ```csharp
 using System.Linq.Expressions;
 using Ling.Filter;
-using Ling.Filter.Annotations;
 
 [DefaultSort(nameof(Order.CreatedAt), Descending = true)]
 [DefaultSort(nameof(Order.Id))]
@@ -97,6 +97,73 @@ public partial record UserQuery(
     : IFilterable<User>, ISortable<User>, IPagedFilter;
 ```
 
+### Specification 组合（`HasActiveFilter`、`And` / `Or` / `Not`）与嵌套子过滤器
+
+动态组合可复用的筛选规约（同时完整保留 SQL 翻译与零表达式编译的 `IsMatch`），并可在单引用导航或 `[CollectionFilter]` 集合属性上直接嵌套子实体的 `IFilterable<TChild>` 过滤器：
+
+```csharp
+// 1. 动态规约组合（And / Or / Not + 临时 Lambda 表达式）
+var spec = new OrderStatusSpec(OrderStatus.Paid)
+    .And(new HighValueOrderSpec(500m))
+    .Or(o => o.Customer != null && o.Customer.IsVip)
+    .And(new OrderStatusSpec(OrderStatus.Cancelled).Not());
+
+if (spec.HasActiveFilter)
+{
+    var results = await dbContext.Orders.ApplyFilter(spec).ToListAsync();
+}
+
+// 2. 嵌套子过滤器（单引用导航 + 多条件子集合量词过滤）
+public partial class CustomerFilter : IFilterable<Customer>
+{
+    [StringFilter(StringFilterMode.Contains)]
+    public string? Name { get; set; }
+    public bool? IsVip { get; set; }
+}
+
+public partial class OrderItemFilter : IFilterable<OrderItem>
+{
+    [StringFilter(StringFilterMode.StartsWith)]
+    public string? SkuCode { get; set; }
+    public int? MinQuantity { get; set; }
+}
+
+public partial class OrderAggregateFilter : IFilterable<Order>
+{
+    // 自动将 CustomerFilter 组合至 Order.Customer
+    public CustomerFilter? Customer { get; set; }
+
+    // 多条件子集合过滤：o.Items.Any(item => item.SkuCode.StartsWith(...) && item.Quantity >= ...)
+    [CollectionFilter(nameof(Order.Items), CollectionQuantifier.Any)]
+    public OrderItemFilter? MatchingItem { get; set; }
+}
+```
+
+### 分层 / 跨程序集架构（`[FilterProfile]`）
+
+当查询 DTO 位于 `Contracts` 契约项目、无法引用领域实体时，可仅实现无实体依赖的 `ISortFilter` / `IPagedFilter`（加 `partial` 自动合成属性，不加 `partial` 则自行实现）或纯 POCO，并在实体可见的 `Application` / `Infrastructure` 层使用 `[FilterProfile]` 静态绑定：
+
+```csharp
+// 1. Contracts 契约层（完全不依赖实体）：
+public partial class OrderQueryDto : ISortFilter, IPagedFilter
+{
+    public string? Keyword { get; set; }
+    public string? CustomerCity { get; set; }
+    public ValueRange<decimal>? TotalAmount { get; set; }
+    public DateTime? CreatedDate { get; set; }
+}
+
+// 2. Application / Infrastructure 实现层：
+[FilterProfile(typeof(OrderQueryDto), typeof(Order))]
+[DefaultSort(nameof(Order.CreatedAt), Descending = true)]
+[MultiFieldFilter(nameof(Order.OrderNo), "Customer.Name", Member = nameof(OrderQueryDto.Keyword))]
+[DateFilter(DatePrecision.Day, nameof(Order.CreatedAt), Member = nameof(OrderQueryDto.CreatedDate))]
+public static partial class OrderFilterProfile;
+
+// 3. 业务调用（与单项目体验完全一致）：
+var orders = await dbContext.Orders.ApplyQuery(queryDto).ToListAsync();
+```
+
 ## 筛选特性与辅助类型一览
 
 | 特性 / 类型 | 用途 |
@@ -129,10 +196,16 @@ public partial record UserQuery(
 | `LF0008` | 同一属性或位置 `record` 参数上同时标记了相互冲突的筛选特性。 |
 | `LF0009` | `[MultiFieldFilter]` 未指定任何目标字段。 |
 | `LF0010` | `[SortField]` 或 `[DefaultSort]` 指向了不可排序的集合或复杂导航实体对象。 |
+| `LF0011` | 同一编译单元内存在多个针对相同 `(ModelType, EntityType)` 的 `[FilterProfile]` 实现。 |
+| `LF0012` | `[FilterProfile]` 类级筛选特性缺失或指定了不存在的 `Member`，或在普通属性级特性上误设了 `Member`。 |
 
 ## 示例
 
-- **[EF Core & SQLite 示例](samples/Ling.Filter.Sample)** — 演示 `OrderFilter` 结合 `MultiFieldFilter`、导航扁平化（`CustomerCity`）、元组 `ValueRange<T>`、`DateFilter`、`CollectionFilter`、`NullCheckFilter`、`SortOrder` 多字段动态排序、自动生成排序/分页属性、`IsMatch` 与生成的参数化 SQL。
+- **[EF Core & SQLite 多场景示例](samples/Ling.Filter.Sample)** — 演示 4 种典型业务场景，并打印生成的参数化 SQL 与 `IsMatch` 一致性校验：
+  1. **模型驱动（`OrderFilter`）**：`MultiFieldFilter`、导航扁平化（`CustomerCity`）、元组 `ValueRange<T>`、`DateFilter`、`CollectionFilter`、`NullCheckFilter`、`SortOrder` 多字段动态排序与自动生成的排序/分页属性。
+  2. **分层 / 跨程序集（`OrderQueryDto` + `[FilterProfile]`）**：契约层无实体依赖的 `ISortFilter` / `IPagedFilter` DTO 通过静态 `OrderQueryProfile` 绑定，并演示 `HasActiveFilter()`。
+  3. **位置 `record` + 规约组合**：在极简位置 `record` 规约上演示 `And` / `Or` / `Not` 与临时表达式组合。
+  4. **聚合根嵌套与多条件子集合过滤**：在 `OrderAggregateFilter` 中嵌套 `CustomerFilter`（`IFilterable<Customer>`）与 `OrderItemFilter`（`IFilterable<OrderItem>`）。
   运行：`dotnet run --project samples/Ling.Filter.Sample`
 
 ## 开发

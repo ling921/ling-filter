@@ -101,13 +101,14 @@ internal static class PropertyPathResolver
         // 1. Exact same-name property on entity (case-insensitive fallback if exact case doesn't match)
         if (autoMapSameName)
         {
-            if (TryResolvePath(compilation, entityType, propName, out segments, out _))
+            if (TryResolvePath(compilation, entityType, propName, out segments, out _) &&
+                !segments[^1].PropertySymbol.HasFilterIgnoreAttribute())
             {
                 return true;
             }
 
             var caseInsensitive = FindAccessibleInstanceProperty(compilation, entityType, propName, ignoreCase: true);
-            if (caseInsensitive is not null)
+            if (caseInsensitive is not null && !caseInsensitive.HasFilterIgnoreAttribute())
             {
                 segments =
                 [
@@ -136,7 +137,8 @@ internal static class PropertyPathResolver
             propName.EndsWith("Range", StringComparison.Ordinal))
         {
             var candidate = propName.Substring(0, propName.Length - "Range".Length);
-            if (TryResolvePath(compilation, entityType, candidate, out segments, out _))
+            if (TryResolvePath(compilation, entityType, candidate, out segments, out _) &&
+                !segments[^1].PropertySymbol.HasFilterIgnoreAttribute())
             {
                 return true;
             }
@@ -148,6 +150,7 @@ internal static class PropertyPathResolver
             foreach (var singularCandidate in GetSingularCandidates(propName))
             {
                 if (TryResolvePath(compilation, entityType, singularCandidate, out segments, out _) &&
+                    !segments[^1].PropertySymbol.HasFilterIgnoreAttribute() &&
                     !segments[^1].PropertyType.TryGetCollectionElementType(out _) &&
                     elementType!.IsScalarCompatibleWith(segments[^1].PropertyType))
                 {
@@ -164,7 +167,8 @@ internal static class PropertyPathResolver
                 char.IsUpper(propName[prefix.Length]))
             {
                 var candidate = propName.Substring(prefix.Length);
-                if (TryResolvePath(compilation, entityType, candidate, out segments, out _))
+                if (TryResolvePath(compilation, entityType, candidate, out segments, out _) &&
+                    !segments[^1].PropertySymbol.HasFilterIgnoreAttribute())
                 {
                     inferredCompareOperator = opValue;
                     return true;
@@ -179,7 +183,8 @@ internal static class PropertyPathResolver
                 propName.EndsWith(suffix, StringComparison.Ordinal))
             {
                 var candidate = propName.Substring(0, propName.Length - suffix.Length);
-                if (TryResolvePath(compilation, entityType, candidate, out segments, out _))
+                if (TryResolvePath(compilation, entityType, candidate, out segments, out _) &&
+                    !segments[^1].PropertySymbol.HasFilterIgnoreAttribute())
                 {
                     inferredCompareOperator = opValue;
                     return true;
@@ -259,13 +264,20 @@ internal static class PropertyPathResolver
     }
 
     /// <summary>
-    /// Determines whether a property on a filter DTO is a built-in control property from <c>ISortable&lt;T&gt;</c> or <c>IPagedFilter</c>.
+    /// Determines whether a property on a filter DTO is a built-in control property from
+    /// <c>IFilterable&lt;T&gt;</c>, <c>ISortable&lt;T&gt;</c>, or <c>IPagedFilter</c>.
     /// </summary>
     public static bool IsFrameworkControlProperty(
         IPropertySymbol property,
         bool implementsSortable,
-        bool implementsPagedFilter)
+        bool implementsPagedFilter,
+        bool implementsFilterable = true)
     {
+        if (implementsFilterable && property.Name == "HasActiveFilter")
+        {
+            return true;
+        }
+
         if (implementsSortable && property.Name is "SortBy" or "SortDescending")
         {
             return true;
@@ -380,7 +392,7 @@ internal static class PropertyPathResolver
         if (depth >= 1)
         {
             var leafProp = FindAccessibleInstanceProperty(compilation, currentType, remaining, ignoreCase: false);
-            if (leafProp is not null && !IsNavigableComplexObject(leafProp.Type))
+            if (leafProp is not null && !leafProp.HasFilterIgnoreAttribute() && !IsNavigableComplexObject(leafProp.Type))
             {
                 matchCount++;
                 if (matchCount > 1)
@@ -421,7 +433,7 @@ internal static class PropertyPathResolver
                 continue;
             }
 
-            if (!IsNavigableComplexObject(navProp.Type))
+            if (!IsNavigableComplexObject(navProp.Type) || navProp.HasFilterIgnoreAttribute())
             {
                 continue;
             }

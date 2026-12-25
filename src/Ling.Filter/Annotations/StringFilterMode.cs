@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Specifies the comparison mode used when filtering string properties.

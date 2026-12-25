@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Configures filtering over a child collection navigation property on the entity using <c>Any</c>, <c>All</c>, or <c>None</c>.
@@ -7,9 +7,15 @@ namespace Ling.Filter.Annotations;
 /// generates <c>x =&gt; x.Items != null &amp;&amp; x.Items.Any(i =&gt; i.SkuCode != null &amp;&amp; i.SkuCode.StartsWith(val))</c>.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Class, AllowMultiple = true, Inherited = true)]
 public sealed class CollectionFilterAttribute : Attribute
 {
+    /// <summary>
+    /// Gets or sets the DTO property name when this attribute is applied at the class level on a
+    /// <see cref="FilterProfileAttribute"/> class.
+    /// </summary>
+    public string? Member { get; set; }
+
     /// <summary>
     /// Gets the dot-separated path to the collection navigation property on the entity (for example, <c>"Orders"</c> or <c>"Department.Members"</c>).
     /// </summary>

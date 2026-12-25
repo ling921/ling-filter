@@ -11,9 +11,10 @@ internal static class GeneratorTestRunner
         params string[] sources)
     {
         var compilation = CreateCompilation(sources);
-        var generator = new FilterGenerator();
+        var modelGenerator = new FilterGenerator();
+        var profileGenerator = new FilterProfileGenerator();
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
-            generators: [generator.AsSourceGenerator()],
+            generators: [modelGenerator.AsSourceGenerator(), profileGenerator.AsSourceGenerator()],
             driverOptions: new GeneratorDriverOptions(
                 disabledOutputs: IncrementalGeneratorOutputKind.None,
                 trackIncrementalGeneratorSteps: true));

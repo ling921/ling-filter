@@ -17,7 +17,6 @@ dotnet add package Ling.Filter
 ```csharp
 using System.Linq.Expressions;
 using Ling.Filter;
-using Ling.Filter.Annotations;
 
 [DefaultSort(nameof(Order.CreatedAt), Descending = true)]
 [DefaultSort(nameof(Order.Id))]
@@ -84,9 +83,11 @@ public partial record UserQuery(
 - **智能约定与导航扁平化**：同名相等、`MinXxx`/`MaxXxx`/`StartXxx`/`EndXxx`/`XxxFrom`/`XxxTo`、复数集合 `InFilter`、`XxxRange`，以及单引用导航扁平化（`CustomerCity` -> `Customer.City`）。
 - **`ValueRange` 与 `[RangeFilter]`**：支持 `ValueRange.Between(...)` 泛型推断、`(min, max)` / `(min, null)` 元组隐式转换与 `DatePrecision` 日期精度展开。
 - **`[StringFilter]` 与 `[DateFilter]`**：支持 `Equals`、`NotEquals`、`Contains`、`NotContains`、`StartsWith`、`EndsWith`、`NotStartsWith`、`NotEndsWith`、`Trim`、`CaseInsensitive`，以及索引友好的 `[start, end)` 日期精度查询。
-- **`[MultiFieldFilter]`、`[FilterGroup]` 与 `[CollectionFilter]`**：单关键词多字段匹配、跨属性/自定义方法括号分组，以及子集合量词过滤（`Any`、`All`、`None`）。
+- **`[MultiFieldFilter]`、`[FilterGroup]` 与 `[CollectionFilter]`**：单关键词多字段匹配、跨属性/自定义方法括号分组，以及子集合量词过滤（`Any`、`All`、`None`，支持单字段或嵌套子 `IFilterable<TElement>`）。
+- **Specification 模式增强（`HasActiveFilter`、`And` / `Or` / `Not`、嵌套子过滤器）**：内置 `HasActiveFilter` 短路激活状态感知、可组合的 `And` / `Or` / `Not` 规约组合子（含临时 Lambda 重载），以及单引用导航与子集合上的 `IFilterable<TChild>` 嵌套复用。
 - **`SortOrder` 与 `[SortField]` / `[DefaultSort]`**：支持单字段及多字段动态排序（`"status asc, createdAt desc"`、`"-createdAt,id"`、`SortOrder.From(items)`）与严格语法校验。
-- **编译期诊断（`LF0001`–`LF0010`）**：编译期校验 `partial` 层次、实体与导航路径、属性与 `record` 参数类型兼容性、未映射成员、冲突特性与排序目标类型，并提供 IDE 一键修复。
+- **分层与跨程序集（`[FilterProfile]` 与 `ISortFilter`）**：契约层 DTO 无需依赖实体（可选 `partial` 自动合成 `SortBy`/`Page`/`PageSize`），在实现层通过 `[FilterProfile(typeof(TModel), typeof(TEntity))] public static partial class` 生成强类型扩展方法。
+- **编译期诊断（`LF0001`–`LF0012`）**：编译期校验 `partial` 层次、实体与导航路径、属性与 `record` 参数类型兼容性、未映射成员、冲突特性、排序目标类型、重复 Profile 与 Profile `Member` 映射，并提供 IDE 一键修复。
 
 ## 协议
 

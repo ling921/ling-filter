@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Specifies the truncation precision for date and time filter comparisons.

@@ -11,7 +11,6 @@ public sealed class FilterGeneratorSnapshotTests
         const string source = """
             using System;
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             namespace DemoApp;
 
@@ -183,5 +182,46 @@ public sealed class FilterGeneratorSnapshotTests
         var generated = Assert.Single(runResult.GeneratedTrees).GetText().ToString();
         Assert.DoesNotContain("ToExpression()", generated);
         Assert.Contains("Apply(", generated);
+    }
+
+    [Fact]
+    public void FilterProfileGenerator_EmitsProfileExtensions_AndSuppressesDuplicatePairs()
+    {
+        const string source = """
+            using Ling.Filter;
+
+            namespace DemoApp;
+
+            public sealed class Order { public int Id { get; set; } public string OrderNo { get; set; } = ""; }
+
+            // Contract-style partial DTO with ISortFilter + IPagedFilter (no entity reference!)
+            public sealed partial class OrderQueryDto : ISortFilter, IPagedFilter
+            {
+                public string? OrderNo { get; set; }
+            }
+
+            [FilterProfile(typeof(OrderQueryDto), typeof(Order))]
+            [DefaultSort(nameof(Order.Id), Descending = true)]
+            public static partial class OrderProfile;
+            """;
+
+        var (outputCompilation, genDiagnostics, runResult) = GeneratorTestRunner.RunGenerator(source);
+
+        Assert.Empty(genDiagnostics);
+        var compileErrors = outputCompilation.GetDiagnostics()
+            .Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
+            .ToArray();
+        Assert.Empty(compileErrors);
+
+        // Both generators emit cleanly: FilterGenerator for OrderQueryDto + FilterProfileGenerator for OrderProfile
+        Assert.Equal(2, runResult.GeneratedTrees.Length);
+        var profileCode = runResult.GeneratedTrees
+            .Single(static t => t.FilePath.EndsWith("DemoApp.OrderProfile.FilterProfile.g.cs", StringComparison.Ordinal))
+            .GetText()
+            .ToString();
+
+        Assert.Contains("public static global::System.Linq.Expressions.Expression<global::System.Func<global::DemoApp.Order, bool>> ToExpression(", profileCode);
+        Assert.Contains("public static global::System.Linq.IQueryable<global::DemoApp.Order> ApplyQuery(", profileCode);
+        Assert.Contains("public static bool IsMatch(this global::DemoApp.OrderQueryDto filter, global::DemoApp.Order entity)", profileCode);
     }
 }

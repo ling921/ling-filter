@@ -80,7 +80,6 @@ public sealed class FilterTypeDeclarationAnalyzerTests
     {
         const string source = """
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class User { public int Age { get; set; } }
 
@@ -110,7 +109,6 @@ public sealed class FilterTypeDeclarationAnalyzerTests
     {
         const string source = """
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class User { public int Id { get; set; } }
 
@@ -160,7 +158,6 @@ public sealed class FilterTypeDeclarationAnalyzerTests
             using System;
             using System.Collections.Generic;
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class Dept { public string Name { get; set; } = ""; }
             public class User

@@ -10,31 +10,32 @@ internal static class Constants
     public const string RepositoryUrl = "https://github.com/ling921/ling-filter";
 
     public const string RootNamespace = "Ling.Filter";
-    public const string AnnotationsNamespace = "Ling.Filter.Annotations";
 
     public const string IFilterableMetadataName = RootNamespace + ".IFilterable`1";
     public const string ISortableMetadataName = RootNamespace + ".ISortable`1";
+    public const string ISortFilterMetadataName = RootNamespace + ".ISortFilter";
     public const string IPagedFilterMetadataName = RootNamespace + ".IPagedFilter";
     public const string ValueRangeMetadataName = RootNamespace + ".ValueRange`1";
 
-    public const string FilterBaseAttributeMetadataName = AnnotationsNamespace + ".FilterBaseAttribute";
-    public const string FilterOptionsAttributeMetadataName = AnnotationsNamespace + ".FilterOptionsAttribute";
-    public const string FilterIgnoreAttributeMetadataName = AnnotationsNamespace + ".FilterIgnoreAttribute";
-    public const string FilterFieldAttributeMetadataName = AnnotationsNamespace + ".FilterFieldAttribute";
-    public const string StringFilterAttributeMetadataName = AnnotationsNamespace + ".StringFilterAttribute";
-    public const string CompareFilterAttributeMetadataName = AnnotationsNamespace + ".CompareFilterAttribute";
-    public const string RangeFilterAttributeMetadataName = AnnotationsNamespace + ".RangeFilterAttribute";
-    public const string DateFilterAttributeMetadataName = AnnotationsNamespace + ".DateFilterAttribute";
-    public const string MultiFieldFilterAttributeMetadataName = AnnotationsNamespace + ".MultiFieldFilterAttribute";
-    public const string FilterGroupAttributeMetadataName = AnnotationsNamespace + ".FilterGroupAttribute";
-    public const string InFilterAttributeMetadataName = AnnotationsNamespace + ".InFilterAttribute";
-    public const string NotInFilterAttributeMetadataName = AnnotationsNamespace + ".NotInFilterAttribute";
-    public const string CollectionFilterAttributeMetadataName = AnnotationsNamespace + ".CollectionFilterAttribute";
-    public const string NullCheckFilterAttributeMetadataName = AnnotationsNamespace + ".NullCheckFilterAttribute";
-    public const string FlagsFilterAttributeMetadataName = AnnotationsNamespace + ".FlagsFilterAttribute";
-    public const string CustomFilterAttributeMetadataName = AnnotationsNamespace + ".CustomFilterAttribute";
-    public const string SortFieldAttributeMetadataName = AnnotationsNamespace + ".SortFieldAttribute";
-    public const string DefaultSortAttributeMetadataName = AnnotationsNamespace + ".DefaultSortAttribute";
+    public const string FilterBaseAttributeMetadataName = RootNamespace + ".FilterBaseAttribute";
+    public const string FilterProfileAttributeMetadataName = RootNamespace + ".FilterProfileAttribute";
+    public const string FilterOptionsAttributeMetadataName = RootNamespace + ".FilterOptionsAttribute";
+    public const string FilterIgnoreAttributeMetadataName = RootNamespace + ".FilterIgnoreAttribute";
+    public const string FilterFieldAttributeMetadataName = RootNamespace + ".FilterFieldAttribute";
+    public const string StringFilterAttributeMetadataName = RootNamespace + ".StringFilterAttribute";
+    public const string CompareFilterAttributeMetadataName = RootNamespace + ".CompareFilterAttribute";
+    public const string RangeFilterAttributeMetadataName = RootNamespace + ".RangeFilterAttribute";
+    public const string DateFilterAttributeMetadataName = RootNamespace + ".DateFilterAttribute";
+    public const string MultiFieldFilterAttributeMetadataName = RootNamespace + ".MultiFieldFilterAttribute";
+    public const string FilterGroupAttributeMetadataName = RootNamespace + ".FilterGroupAttribute";
+    public const string InFilterAttributeMetadataName = RootNamespace + ".InFilterAttribute";
+    public const string NotInFilterAttributeMetadataName = RootNamespace + ".NotInFilterAttribute";
+    public const string CollectionFilterAttributeMetadataName = RootNamespace + ".CollectionFilterAttribute";
+    public const string NullCheckFilterAttributeMetadataName = RootNamespace + ".NullCheckFilterAttribute";
+    public const string FlagsFilterAttributeMetadataName = RootNamespace + ".FlagsFilterAttribute";
+    public const string CustomFilterAttributeMetadataName = RootNamespace + ".CustomFilterAttribute";
+    public const string SortFieldAttributeMetadataName = RootNamespace + ".SortFieldAttribute";
+    public const string DefaultSortAttributeMetadataName = RootNamespace + ".DefaultSortAttribute";
 
     /// <summary>
     /// Mutually exclusive primary filter attributes on a single property.

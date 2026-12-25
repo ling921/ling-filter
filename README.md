@@ -26,16 +26,16 @@ The package bundles the runtime contracts (`IFilterable<TEntity>`, `ISortable<TE
   - **Ergonomic ranges**: `ValueRange.Between(100m, 500m)` type inference and direct tuple implicit conversions `(100m, 500m)` / `(100m, null)` / `Tuple.Create(...)`, plus `DatePrecision` expansion.
   - **String filtering**: `Equals`, `NotEquals`, `Contains`, `NotContains`, `StartsWith`, `EndsWith`, `NotStartsWith`, `NotEndsWith`, `Trim`, `CaseInsensitive`, and blank-string ignore policies.
   - **Index-friendly (Sargable) date precision**: Expands `Year`, `Month`, `Day`, `Hour`, `Minute`, and `Second` into half-open `[start, end)` intervals instead of wrapping columns in SQL functions.
-  - **Multi-field, grouping & collections**: `[MultiFieldFilter]`, `[FilterGroup]`, `[InFilter]` / `[NotInFilter]`, `[CollectionFilter]` (`Any`, `All`, `None`), `[NullCheckFilter]`, `[FlagsFilter]`, and `[CustomFilter]`.
+  - **Specification Pattern Ready**: Built-in `HasActiveFilter` short-circuit state awareness, composable `And` / `Or` / `Not` combinators (including ad-hoc `Expression<Func<TEntity, bool>>` overloads), and **nested child `IFilterable<TChild>`** filters for both single navigations and multi-condition `[CollectionFilter]` sub-queries.
+  - **Multi-field, grouping & collections**: `[MultiFieldFilter]`, `[FilterGroup]`, `[InFilter]` / `[NotInFilter]`, `[CollectionFilter]` (`Any`, `All`, `None` — single field or nested child `IFilterable<TElement>`), `[NullCheckFilter]`, `[FlagsFilter]`, and `[CustomFilter]`.
   - **Zero-allocation single & multi-field dynamic sorting**: Single `ISortable<TEntity>` contract natively parses `"status asc, createdAt desc"`, `"-createdAt,id"`, and `"status:asc,createdAt:desc"`, with fluent `SortOrder` / `SortItem` builders and strict syntax validation.
-- **Compile-Time Safety**: Ships with Roslyn analyzers (`LF0001`–`LF0010`) and IDE quick fixes (`CodeFixProvider`).
+- **Compile-Time Safety**: Ships with Roslyn analyzers (`LF0001`–`LF0012`) and IDE quick fixes (`CodeFixProvider`).
 
 ## Quick Start
 
 ```csharp
 using System.Linq.Expressions;
 using Ling.Filter;
-using Ling.Filter.Annotations;
 
 [DefaultSort(nameof(Order.CreatedAt), Descending = true)]
 [DefaultSort(nameof(Order.Id))]
@@ -97,6 +97,73 @@ public partial record UserQuery(
     : IFilterable<User>, ISortable<User>, IPagedFilter;
 ```
 
+### Specification Composition (`HasActiveFilter`, `And` / `Or` / `Not`) & Nested Child Filters
+
+Combine reusable filter specifications dynamically without losing zero-reflection `IsMatch` or SQL translation, and nest `IFilterable<TChild>` models directly on single navigations or `[CollectionFilter]` child collections:
+
+```csharp
+// 1. Dynamic Specification Composition (And / Or / Not + ad-hoc expressions)
+var spec = new OrderStatusSpec(OrderStatus.Paid)
+    .And(new HighValueOrderSpec(500m))
+    .Or(o => o.Customer != null && o.Customer.IsVip)
+    .And(new OrderStatusSpec(OrderStatus.Cancelled).Not());
+
+if (spec.HasActiveFilter)
+{
+    var results = await dbContext.Orders.ApplyFilter(spec).ToListAsync();
+}
+
+// 2. Nested Child Filters (Single Navigation + Multi-Condition Collection Quantifier)
+public partial class CustomerFilter : IFilterable<Customer>
+{
+    [StringFilter(StringFilterMode.Contains)]
+    public string? Name { get; set; }
+    public bool? IsVip { get; set; }
+}
+
+public partial class OrderItemFilter : IFilterable<OrderItem>
+{
+    [StringFilter(StringFilterMode.StartsWith)]
+    public string? SkuCode { get; set; }
+    public int? MinQuantity { get; set; }
+}
+
+public partial class OrderAggregateFilter : IFilterable<Order>
+{
+    // Automatically composes CustomerFilter onto Order.Customer
+    public CustomerFilter? Customer { get; set; }
+
+    // Multi-condition child collection filter: o.Items.Any(item => item.SkuCode.StartsWith(...) && item.Quantity >= ...)
+    [CollectionFilter(nameof(Order.Items), CollectionQuantifier.Any)]
+    public OrderItemFilter? MatchingItem { get; set; }
+}
+```
+
+### Layered / Cross-Assembly Architecture (`[FilterProfile]`)
+
+When your query DTO lives in a `Contracts` assembly where domain entities are not visible, implement entity-agnostic `ISortFilter` / `IPagedFilter` (mark `partial` for automatic property synthesis, or omit `partial` to implement manually) — or use a pure POCO — and bind it in the `Application` / `Infrastructure` layer with `[FilterProfile]`:
+
+```csharp
+// 1. Contracts assembly (no entity reference required):
+public partial class OrderQueryDto : ISortFilter, IPagedFilter
+{
+    public string? Keyword { get; set; }
+    public string? CustomerCity { get; set; }
+    public ValueRange<decimal>? TotalAmount { get; set; }
+    public DateTime? CreatedDate { get; set; }
+}
+
+// 2. Application / Infrastructure assembly:
+[FilterProfile(typeof(OrderQueryDto), typeof(Order))]
+[DefaultSort(nameof(Order.CreatedAt), Descending = true)]
+[MultiFieldFilter(nameof(Order.OrderNo), "Customer.Name", Member = nameof(OrderQueryDto.Keyword))]
+[DateFilter(DatePrecision.Day, nameof(Order.CreatedAt), Member = nameof(OrderQueryDto.CreatedDate))]
+public static partial class OrderFilterProfile;
+
+// 3. Usage (identical fluent experience):
+var orders = await dbContext.Orders.ApplyQuery(queryDto).ToListAsync();
+```
+
 ## Filter Attributes & Helpers
 
 | Attribute / Type | Purpose |
@@ -129,10 +196,16 @@ public partial record UserQuery(
 | `LF0008` | Conflicting filter attributes are applied to the same property or positional record parameter. |
 | `LF0009` | `[MultiFieldFilter]` specifies no target fields. |
 | `LF0010` | `[SortField]` or `[DefaultSort]` targets a non-sortable collection or complex navigation object. |
+| `LF0011` | Multiple `[FilterProfile]` classes target the same `(ModelType, EntityType)` pair. |
+| `LF0012` | Class-level filter attribute on `[FilterProfile]` has a missing or invalid `Member`, or `Member` is set on a property-level attribute. |
 
 ## Sample
 
-- **[EF Core & SQLite Sample](samples/Ling.Filter.Sample)** — Demonstrates `OrderFilter` with `MultiFieldFilter`, navigation flattening (`CustomerCity`), tuple `ValueRange<T>`, `DateFilter`, `CollectionFilter`, `NullCheckFilter`, multi-field `SortOrder`, auto-generated sort/paging properties, `IsMatch`, and parameterized SQL output.
+- **[EF Core & SQLite Multi-Scenario Sample](samples/Ling.Filter.Sample)** — Showcases 4 real-world usage patterns with parameterized SQL and `IsMatch` verification:
+  1. **Model-Driven (`OrderFilter`)**: `MultiFieldFilter`, navigation flattening (`CustomerCity`), tuple `ValueRange<T>`, `DateFilter`, `CollectionFilter`, `NullCheckFilter`, multi-field `SortOrder`, and auto-generated sort/paging properties.
+  2. **Layered / Cross-Assembly (`OrderQueryDto` + `[FilterProfile]`)**: Entity-agnostic `ISortFilter` / `IPagedFilter` DTO in `Ling.Filter.Sample.Contracts` bound via static `OrderQueryProfile`, including `HasActiveFilter()`.
+  3. **Positional `record` + Specification Composition**: `And` / `Or` / `Not` and ad-hoc lambda composition on concise positional `record` specs.
+  4. **Nested Aggregate Root & Multi-Condition Collection Filtering**: Composing `CustomerFilter` (`IFilterable<Customer>`) and `OrderItemFilter` (`IFilterable<OrderItem>`) inside `OrderAggregateFilter`.
   Run: `dotnet run --project samples/Ling.Filter.Sample`
 
 ## Development

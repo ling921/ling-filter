@@ -7,14 +7,12 @@ namespace Ling.Filter.Analyzers.Test.CodeFixesTests;
 public sealed class AddFilterIgnoreAttributeCodeFixTests
 {
     [Fact]
-    public async Task AddsFilterIgnoreAttribute_AndAnnotationsUsingDirective()
+    public async Task AddsFilterIgnoreAttribute_AndRootUsingDirective_WhenMissing()
     {
         const string source = """
-            using Ling.Filter;
-
             public class User { public int Id { get; set; } }
 
-            public partial class UserFilter : IFilterable<User>
+            public partial class UserFilter : Ling.Filter.IFilterable<User>
             {
                 public int? Id { get; set; }
                 public string? {|#0:CorrelationId|} { get; set; }
@@ -23,11 +21,10 @@ public sealed class AddFilterIgnoreAttributeCodeFixTests
 
         const string fixedSource = """
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class User { public int Id { get; set; } }
 
-            public partial class UserFilter : IFilterable<User>
+            public partial class UserFilter : Ling.Filter.IFilterable<User>
             {
                 public int? Id { get; set; }
                 [FilterIgnore]
@@ -49,7 +46,6 @@ public sealed class AddFilterIgnoreAttributeCodeFixTests
     {
         const string source = """
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class User { public int Id { get; set; } }
 
@@ -61,7 +57,6 @@ public sealed class AddFilterIgnoreAttributeCodeFixTests
 
         const string fixedSource = """
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class User { public int Id { get; set; } }
 
@@ -94,7 +89,6 @@ public sealed class AddFilterIgnoreAttributeCodeFixTests
 
         const string fixedSource = """
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class User { public int Id { get; set; } }
 

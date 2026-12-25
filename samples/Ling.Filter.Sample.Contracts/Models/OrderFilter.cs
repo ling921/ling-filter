@@ -1,4 +1,4 @@
-using Ling.Filter.Annotations;
+using Ling.Filter;
 
 namespace Ling.Filter.Sample.Contracts.Models;
 

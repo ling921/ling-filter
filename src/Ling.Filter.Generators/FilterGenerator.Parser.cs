@@ -10,7 +10,7 @@ namespace Ling.Filter.Generators;
 
 partial class FilterGenerator
 {
-    private static class Parser
+    internal static class Parser
     {
         public static FilterGenerationSpec? TryParse(GeneratorSyntaxContext context, CancellationToken ct)
         {
@@ -47,9 +47,10 @@ partial class FilterGenerator
             var sortInterfaces = typeSymbol.GetImplementedGenericInterfaces(Constants.ISortableMetadataName)
                 .Where(static i => !i.TypeArguments[0].IsErrorType())
                 .ToArray();
+            var implementsSortFilter = typeSymbol.AllInterfaces.Any(static i => i.GetFullyQualifiedMetadataName() == Constants.ISortFilterMetadataName);
             var implementsPaged = typeSymbol.AllInterfaces.Any(static i => i.GetFullyQualifiedMetadataName() == Constants.IPagedFilterMetadataName);
 
-            if (filterInterfaces.Length == 0 && sortInterfaces.Length == 0 && !implementsPaged)
+            if (filterInterfaces.Length == 0 && sortInterfaces.Length == 0 && !implementsSortFilter && !implementsPaged)
             {
                 return null;
             }
@@ -115,15 +116,15 @@ partial class FilterGenerator
             }
 
             var compilation = context.SemanticModel.Compilation;
-            var implementsSortableAny = sortInterfaces.Length > 0;
+            var implementsSortableAny = sortInterfaces.Length > 0 || implementsSortFilter;
 
-            var baseSynthesizesSortable = implementsSortableAny &&
-                                          BaseTypeSynthesizesInterface(compilation, typeSymbol, Constants.ISortableMetadataName, isGeneric: true);
+            var baseSynthesizesSortFilter = implementsSortableAny &&
+                                            BaseTypeSynthesizesInterface(compilation, typeSymbol, Constants.ISortFilterMetadataName, isGeneric: false);
             var baseSynthesizesPaged = implementsPaged &&
                                        BaseTypeSynthesizesInterface(compilation, typeSymbol, Constants.IPagedFilterMetadataName, isGeneric: false);
 
-            var emitSortBy = implementsSortableAny && !baseSynthesizesSortable && !HasPropertyOrExplicitMemberInHierarchy(typeSymbol, "SortBy");
-            var emitSortDescending = implementsSortableAny && !baseSynthesizesSortable && !HasPropertyOrExplicitMemberInHierarchy(typeSymbol, "SortDescending");
+            var emitSortBy = implementsSortableAny && !baseSynthesizesSortFilter && !HasPropertyOrExplicitMemberInHierarchy(typeSymbol, "SortBy");
+            var emitSortDescending = implementsSortableAny && !baseSynthesizesSortFilter && !HasPropertyOrExplicitMemberInHierarchy(typeSymbol, "SortDescending");
             var emitPage = implementsPaged && !baseSynthesizesPaged && !HasPropertyOrExplicitMemberInHierarchy(typeSymbol, "Page");
             var emitPageSize = implementsPaged && !baseSynthesizesPaged && !HasPropertyOrExplicitMemberInHierarchy(typeSymbol, "PageSize");
 
@@ -144,6 +145,7 @@ partial class FilterGenerator
                 var hasUserToExpression = HasUserDefinedMethod(typeSymbol, "ToExpression", parameterType: null);
                 var hasUserApply = HasUserDefinedQueryableMethod(typeSymbol, "Apply", entityType);
                 var hasUserIsMatch = HasUserDefinedMethod(typeSymbol, "IsMatch", entityType);
+                var hasUserHasActiveFilter = HasPropertyOrExplicitMemberInHierarchy(typeSymbol, "HasActiveFilter");
                 var hasUserApplySort = HasUserDefinedQueryableMethod(typeSymbol, "ApplySort", entityType);
 
                 var rules = ImmutableArray.CreateBuilder<FilterRuleSpec>();
@@ -212,6 +214,7 @@ partial class FilterGenerator
                     HasUserToExpression: hasUserToExpression && !useExplicitFilterInterface,
                     HasUserApply: hasUserApply,
                     HasUserIsMatch: hasUserIsMatch,
+                    HasUserHasActiveFilter: hasUserHasActiveFilter && !useExplicitFilterInterface,
                     UseExplicitFilterInterface: useExplicitFilterInterface,
                     ImplementsSortable: implementsSort,
                     HasUserApplySort: hasUserApplySort,
@@ -445,40 +448,49 @@ partial class FilterGenerator
             int defaultStringIgnorePolicy,
             bool trimStringsByDefault,
             bool caseInsensitiveStringsByDefault,
-            Dictionary<string, int> groupConfigs)
+            Dictionary<string, int> groupConfigs,
+            List<(string Name, AttributeData Data)>? profilePrimaryOverride = null,
+            string? profileGroupOverride = null)
         {
             var attrs = prop.GetEffectivePropertyAttributes();
             var hasIgnore = false;
             var primaryAttrs = new List<(string Name, AttributeData Data)>();
-            string? propGroupName = null;
+            string? propGroupName = profileGroupOverride;
 
-            foreach (var attr in attrs)
+            if (profilePrimaryOverride is { Count: > 0 })
             {
-                var name = attr.AttributeClass?.GetFullyQualifiedMetadataName();
-                if (name is null)
+                primaryAttrs.AddRange(profilePrimaryOverride);
+            }
+            else
+            {
+                foreach (var attr in attrs)
                 {
-                    continue;
-                }
-
-                if (name == Constants.FilterIgnoreAttributeMetadataName)
-                {
-                    hasIgnore = true;
-                }
-                else if (name == Constants.FilterGroupAttributeMetadataName)
-                {
-                    var grp = attr.GetStringValue("Name", fallbackCtorIndex: 0);
-                    if (grp is not null && !string.IsNullOrWhiteSpace(grp))
+                    var name = attr.AttributeClass?.GetFullyQualifiedMetadataName();
+                    if (name is null)
                     {
-                        propGroupName = grp;
-                        if (!groupConfigs.ContainsKey(grp))
+                        continue;
+                    }
+
+                    if (name == Constants.FilterIgnoreAttributeMetadataName)
+                    {
+                        hasIgnore = true;
+                    }
+                    else if (name == Constants.FilterGroupAttributeMetadataName)
+                    {
+                        var grp = attr.GetStringValue("Name", fallbackCtorIndex: 0);
+                        if (grp is not null && !string.IsNullOrWhiteSpace(grp))
                         {
-                            groupConfigs[grp] = attr.GetEnumIntValue("Logic", defaultValue: 1, ctorIndex: 1);
+                            propGroupName ??= grp;
+                            if (!groupConfigs.ContainsKey(grp))
+                            {
+                                groupConfigs[grp] = attr.GetEnumIntValue("Logic", defaultValue: 1, ctorIndex: 1);
+                            }
                         }
                     }
-                }
-                else if (Constants.PrimaryFilterAttributeNames.Contains(name))
-                {
-                    primaryAttrs.Add((name, attr));
+                    else if (Constants.PrimaryFilterAttributeNames.Contains(name))
+                    {
+                        primaryAttrs.Add((name, attr));
+                    }
                 }
             }
 
@@ -626,7 +638,26 @@ partial class FilterGenerator
                 };
             }
 
-            // 4. Scalar / Comparable
+            // 4. Nested child IFilterable<TChild> (single-reference navigation)
+            if (prop.Type.ImplementsFilterableFor(targetLeaf))
+            {
+                var unwrappedChild = targetLeaf.UnwrapNullableValueType(out _);
+                return CreateBaseRule(
+                    FilterRuleKind.NestedFilter,
+                    prop.Name,
+                    memberFullType,
+                    memberUnwrappedFullType,
+                    isNullableVal,
+                    isRefType,
+                    pathSpec,
+                    propGroupName) with
+                {
+                    IsNestedChildFilter = true,
+                    NestedEntityTypeFullName = unwrappedChild.GetFullyQualifiedName(),
+                };
+            }
+
+            // 5. Scalar / Comparable
             if (!prop.Type.IsScalarCompatibleWith(targetLeaf))
             {
                 return null;
@@ -913,6 +944,16 @@ partial class FilterGenerator
                         };
                     }
 
+                    if (prop.Type.ImplementsFilterableFor(targetLeaf))
+                    {
+                        var unwrappedChild = targetLeaf.UnwrapNullableValueType(out _);
+                        return CreateBaseRule(FilterRuleKind.NestedFilter, prop.Name, memberFullType, memberUnwrappedFullType, isNullableVal, isRefType, pathSpec, groupName) with
+                        {
+                            IsNestedChildFilter = true,
+                            NestedEntityTypeFullName = unwrappedChild.GetFullyQualifiedName(),
+                        };
+                    }
+
                     if (!prop.Type.IsScalarCompatibleWith(targetLeaf))
                     {
                         return null;
@@ -1056,6 +1097,26 @@ partial class FilterGenerator
                 targetScalarType = elementType;
             }
 
+            // Nested IFilterable<TElement> child filter for multi-condition collection filtering (Any / All / None)
+            if (subPathSpec is null && prop.Type.ImplementsFilterableFor(elementType))
+            {
+                var unwrappedElem = elementType.UnwrapNullableValueType(out _);
+                return CreateBaseRule(
+                    FilterRuleKind.Collection,
+                    prop.Name,
+                    memberFullType,
+                    memberUnwrappedFullType,
+                    isNullableVal,
+                    isRefType,
+                    ToPathSpec(navSegments),
+                    groupName) with
+                {
+                    IsNestedChildFilter = true,
+                    NestedEntityTypeFullName = unwrappedElem.GetFullyQualifiedName(),
+                    QuantifierValue = quantifier,
+                };
+            }
+
             var op = attrData.GetEnumIntValue("Operator", defaultValue: 0);
             if (collKind != 0 && prop.Type.TryGetCollectionElementType(out var dtoElem) && dtoElem is not null)
             {
@@ -1168,6 +1229,7 @@ partial class FilterGenerator
                     {
                         if (member is IPropertySymbol { IsStatic: false, IsIndexer: false, GetMethod: not null } entityProp &&
                             compilation.IsSymbolAccessibleWithin(entityProp, compilation.Assembly) &&
+                            !entityProp.HasFilterIgnoreAttribute() &&
                             entityProp.Type.IsSortablePropertyType() &&
                             seenKeys.Add(entityProp.Name))
                         {
@@ -1292,6 +1354,252 @@ partial class FilterGenerator
             }
 
             return false;
+        }
+
+        public static FilterProfileSpec? TryParseProfile(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+        {
+            if (context.TargetNode is not ClassDeclarationSyntax classSyntax ||
+                context.TargetSymbol is not INamedTypeSymbol profileSymbol ||
+                profileSymbol.IsErrorType() ||
+                !profileSymbol.IsStatic ||
+                !profileSymbol.IsSupportedPartialHierarchy(out _))
+            {
+                return null;
+            }
+
+            if (!profileSymbol.TryGetFilterProfileTypes(out var modelType, out var entityType, out _) ||
+                modelType is null ||
+                entityType is null)
+            {
+                return null;
+            }
+
+            var compilation = context.SemanticModel.Compilation;
+
+            // Read class-level options, groups, sorts, ignores, and member overrides from the Profile class
+            var autoMapSameName = true;
+            var enableNamingConventions = true;
+            var enableNavigationFlattening = true;
+            var defaultStringMode = 0;
+            var defaultStringIgnorePolicy = 0;
+            var trimStringsByDefault = false;
+            var caseInsensitiveStringsByDefault = false;
+            var defaultLogic = 0;
+            var autoMapSortableProperties = true;
+            var throwOnUnknownSortField = false;
+
+            var groupConfigs = new Dictionary<string, int>(StringComparer.Ordinal);
+            var defaultSortAttrs = new List<AttributeData>();
+            var classSortAttrs = new List<AttributeData>();
+            var ignoredMembers = new HashSet<string>(StringComparer.Ordinal);
+            var memberPrimaryOverrides = new Dictionary<string, List<(string Name, AttributeData Data)>>(StringComparer.Ordinal);
+            var memberGroupOverrides = new Dictionary<string, string>(StringComparer.Ordinal);
+
+            foreach (var attr in profileSymbol.GetAttributes())
+            {
+                var attrName = attr.AttributeClass?.GetFullyQualifiedMetadataName();
+                if (attrName is null)
+                {
+                    continue;
+                }
+
+                if (attrName == Constants.FilterOptionsAttributeMetadataName)
+                {
+                    autoMapSameName = attr.GetNamedValue("AutoMapSameNameProperties", true);
+                    enableNamingConventions = attr.GetNamedValue("EnableNamingConventions", true);
+                    enableNavigationFlattening = attr.GetNamedValue("EnableNavigationFlattening", true);
+                    defaultStringMode = attr.GetEnumIntValue("DefaultStringMode", 0);
+                    defaultStringIgnorePolicy = attr.GetEnumIntValue("DefaultStringIgnorePolicy", 0);
+                    trimStringsByDefault = attr.GetNamedValue("TrimStringsByDefault", false);
+                    caseInsensitiveStringsByDefault = attr.GetNamedValue("CaseInsensitiveStringsByDefault", false);
+                    defaultLogic = attr.GetEnumIntValue("DefaultLogic", 0);
+                    autoMapSortableProperties = attr.GetNamedValue("AutoMapSortableProperties", true);
+                    throwOnUnknownSortField = attr.GetNamedValue("ThrowOnUnknownSortField", false);
+                }
+                else if (attrName == Constants.FilterGroupAttributeMetadataName)
+                {
+                    var groupName = attr.GetStringValue("Name", fallbackCtorIndex: 0);
+                    var memberName = attr.GetStringValue("Member");
+                    if (groupName is not null && !string.IsNullOrWhiteSpace(groupName))
+                    {
+                        if (memberName is not null && !string.IsNullOrWhiteSpace(memberName))
+                        {
+                            memberGroupOverrides[memberName] = groupName;
+                            if (!groupConfigs.ContainsKey(groupName))
+                            {
+                                groupConfigs[groupName] = attr.GetEnumIntValue("Logic", defaultValue: 1, ctorIndex: 1);
+                            }
+                        }
+                        else
+                        {
+                            groupConfigs[groupName] = attr.GetEnumIntValue("Logic", defaultValue: 1, ctorIndex: 1);
+                        }
+                    }
+                }
+                else if (attrName == Constants.DefaultSortAttributeMetadataName)
+                {
+                    defaultSortAttrs.Add(attr);
+                }
+                else if (attrName == Constants.SortFieldAttributeMetadataName)
+                {
+                    classSortAttrs.Add(attr);
+                }
+                else if (attrName == Constants.FilterIgnoreAttributeMetadataName)
+                {
+                    var ignoredMember = attr.GetStringValue("Member", fallbackCtorIndex: 0);
+                    if (ignoredMember is not null && !string.IsNullOrWhiteSpace(ignoredMember))
+                    {
+                        ignoredMembers.Add(ignoredMember);
+                    }
+                }
+                else if (Constants.PrimaryFilterAttributeNames.Contains(attrName))
+                {
+                    var memberName = attr.GetStringValue("Member");
+                    if (memberName is not null && !string.IsNullOrWhiteSpace(memberName))
+                    {
+                        if (!memberPrimaryOverrides.TryGetValue(memberName, out var list))
+                        {
+                            list = new List<(string Name, AttributeData Data)>(1);
+                            memberPrimaryOverrides[memberName] = list;
+                        }
+
+                        list.Add((attrName, attr));
+                    }
+                }
+            }
+
+            var implementsSortFilter = modelType.AllInterfaces.Any(static i => i.GetFullyQualifiedMetadataName() == Constants.ISortFilterMetadataName);
+            var implementsPagedFilter = modelType.AllInterfaces.Any(static i => i.GetFullyQualifiedMetadataName() == Constants.IPagedFilterMetadataName);
+
+            var orderedProperties = CollectPropertiesInDeclarationOrder(compilation, modelType);
+            var hasSortBy = implementsSortFilter ||
+                            orderedProperties.Any(static p => p.Name == "SortBy" && p.Type.IsStringType());
+            var hasSortDesc = implementsSortFilter ||
+                              orderedProperties.Any(static p => p.Name == "SortDescending" && p.Type.SpecialType == SpecialType.System_Boolean);
+
+            var rawPageProp = !implementsPagedFilter
+                ? orderedProperties.FirstOrDefault(static p => p.Name == "Page" && p.Type.UnwrapNullableValueType(out _).SpecialType == SpecialType.System_Int32)
+                : null;
+            var rawPageSizeProp = !implementsPagedFilter
+                ? orderedProperties.FirstOrDefault(static p => p.Name == "PageSize" && p.Type.UnwrapNullableValueType(out _).SpecialType == SpecialType.System_Int32)
+                : null;
+            var hasRawPaging = rawPageProp is not null && rawPageSizeProp is not null;
+            var isRawPageNull = false;
+            var isRawPageSizeNull = false;
+            if (hasRawPaging)
+            {
+                rawPageProp!.Type.UnwrapNullableValueType(out isRawPageNull);
+                rawPageSizeProp!.Type.UnwrapNullableValueType(out isRawPageSizeNull);
+            }
+
+            var rules = ImmutableArray.CreateBuilder<FilterRuleSpec>();
+            var localGroups = new Dictionary<string, int>(groupConfigs, StringComparer.Ordinal);
+
+            foreach (var prop in orderedProperties)
+            {
+                ct.ThrowIfCancellationRequested();
+
+                if (ignoredMembers.Contains(prop.Name))
+                {
+                    continue;
+                }
+
+                memberPrimaryOverrides.TryGetValue(prop.Name, out var overrideList);
+                memberGroupOverrides.TryGetValue(prop.Name, out var groupOverride);
+
+                var rule = TryCreatePropertyRule(
+                    compilation,
+                    entityType,
+                    prop,
+                    implementsSortable: hasSortBy,
+                    implementsPaged: implementsPagedFilter || hasRawPaging,
+                    autoMapSameName,
+                    enableNamingConventions,
+                    enableNavigationFlattening,
+                    defaultStringMode,
+                    defaultStringIgnorePolicy,
+                    trimStringsByDefault,
+                    caseInsensitiveStringsByDefault,
+                    localGroups,
+                    overrideList,
+                    groupOverride);
+
+                if (rule is not null)
+                {
+                    rules.Add(rule);
+                }
+            }
+
+            // Collect static [CustomFilter] methods on the Profile class taking (TModel)
+            foreach (var member in profileSymbol.GetMembers())
+            {
+                if (member is IMethodSymbol
+                    {
+                        IsStatic: true,
+                        IsGenericMethod: false,
+                        Parameters.Length: 1,
+                    } method &&
+                    !method.IsErrorType() &&
+                    method.GetAttributes().Any(static a => a.AttributeClass?.GetFullyQualifiedMetadataName() == Constants.CustomFilterAttributeMetadataName) &&
+                    SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, modelType) &&
+                    MatchesCustomFilterEntity(method, entityType))
+                {
+                    rules.Add(CreateCustomMethodRule(method, localGroups));
+                }
+            }
+
+            var sortFields = ImmutableArray.CreateBuilder<SortFieldSpec>();
+            var defaultSorts = ImmutableArray.CreateBuilder<DefaultSortSpec>();
+            var emitSort = hasSortBy || defaultSortAttrs.Count > 0 || classSortAttrs.Count > 0;
+
+            if (emitSort)
+            {
+                BuildSortMetadata(
+                    compilation,
+                    entityType,
+                    orderedProperties,
+                    classSortAttrs,
+                    defaultSortAttrs,
+                    autoMapSortableProperties,
+                    sortFields,
+                    defaultSorts);
+            }
+
+            var groupList = localGroups
+                .Select(static kvp => new FilterGroupSpec(kvp.Key, kvp.Value))
+                .ToImmutableArray();
+
+            var targetSpec = new EntityTargetSpec(
+                EntityFullName: entityType.GetFullyQualifiedName(),
+                EntitySimpleName: entityType.Name,
+                IsEntityValueType: entityType.IsValueType,
+                ImplementsFilterable: true,
+                HasUserToExpression: false,
+                HasUserApply: false,
+                HasUserIsMatch: false,
+                HasUserHasActiveFilter: false,
+                UseExplicitFilterInterface: false,
+                ImplementsSortable: emitSort,
+                HasUserApplySort: false,
+                ThrowOnUnknownSortField: throwOnUnknownSortField,
+                DefaultLogicValue: defaultLogic,
+                Rules: rules.ToImmutable(),
+                Groups: groupList,
+                SortFields: sortFields.ToImmutable(),
+                DefaultSorts: defaultSorts.ToImmutable());
+
+            return new FilterProfileSpec(
+                Hierarchy: HierarchyInfo.From(profileSymbol),
+                ModelFullName: modelType.GetFullyQualifiedName(),
+                ModelSimpleName: modelType.Name,
+                IsModelValueType: modelType.IsValueType,
+                HasSortByProperty: hasSortBy,
+                HasSortDescendingProperty: hasSortDesc,
+                ImplementsPagedFilter: implementsPagedFilter,
+                HasRawPageAndPageSizeProperties: hasRawPaging,
+                IsRawPageNullable: isRawPageNull,
+                IsRawPageSizeNullable: isRawPageSizeNull,
+                Target: targetSpec);
         }
 
         private static bool HasUserDefinedQueryableMethod(INamedTypeSymbol typeSymbol, string methodName, ITypeSymbol entityType)

@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Specifies when a string filter property should be considered inactive and skipped during predicate generation.

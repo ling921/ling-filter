@@ -54,4 +54,15 @@ internal static class DiagnosticIds
     /// <c>[SortField]</c> or <c>[DefaultSort]</c> targets a non-sortable collection or complex property.
     /// </summary>
     public const string InvalidSortTargetTypeId = "LF0010";
+
+    /// <summary>
+    /// Multiple <c>[FilterProfile]</c> classes target the same model and entity type pair.
+    /// </summary>
+    public const string DuplicateFilterProfileId = "LF0011";
+
+    /// <summary>
+    /// Class-level filter attribute on <c>[FilterProfile]</c> omits <c>Member</c>, references a missing model member,
+    /// or sets <c>Member</c> on a property-level attribute.
+    /// </summary>
+    public const string InvalidFilterProfileMemberId = "LF0012";
 }

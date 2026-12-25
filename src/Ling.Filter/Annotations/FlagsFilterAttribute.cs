@@ -1,11 +1,11 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Configures bitwise flag matching (<see cref="FlagsMatchMode.HasAll"/>, <see cref="FlagsMatchMode.HasAny"/>,
 /// <see cref="FlagsMatchMode.Exact"/>, or <see cref="FlagsMatchMode.HasNone"/>)
 /// for enum properties decorated with <see cref="FlagsAttribute"/>.
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Class, AllowMultiple = true, Inherited = true)]
 public sealed class FlagsFilterAttribute : FilterBaseAttribute
 {
     /// <summary>

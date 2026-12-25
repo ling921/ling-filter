@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Maps a <see cref="bool"/> or <c>bool?</c> filter property to a <c>!= null</c> or <c>== null</c> check on a nullable target entity property.
@@ -7,7 +7,7 @@ namespace Ling.Filter.Annotations;
 /// generates <c>x.ShippedAt != null</c> when <c>true</c>, <c>x.ShippedAt == null</c> when <c>false</c>, and is skipped when <c>null</c>.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Class, AllowMultiple = true, Inherited = true)]
 public sealed class NullCheckFilterAttribute : FilterBaseAttribute
 {
     /// <summary>

@@ -14,6 +14,11 @@ namespace Ling.Filter;
 public interface IFilterable<TEntity> : IQueryModel<TEntity>
 {
     /// <summary>
+    /// Gets a value indicating whether at least one filter criterion on the current instance is active.
+    /// </summary>
+    bool HasActiveFilter { get; }
+
+    /// <summary>
     /// Builds a combined predicate expression representing all active filter criteria on the current instance.
     /// <para>
     /// When no filter criteria are active, returns an expression equivalent to <c>x =&gt; true</c>.

@@ -15,3 +15,5 @@ LF0007 | Usage | Error | CollectionFilterAttribute target navigation or element 
 LF0008 | Usage | Error | Conflicting filter attributes applied to the same property
 LF0009 | Usage | Warning | MultiFieldFilterAttribute specifies no target fields
 LF0010 | Usage | Error | SortFieldAttribute or DefaultSortAttribute targets a non-sortable property type
+LF0011 | Usage | Error | Multiple FilterProfileAttribute classes target the same model and entity pair
+LF0012 | Usage | Error | Filter attribute has a missing or invalid Member specification

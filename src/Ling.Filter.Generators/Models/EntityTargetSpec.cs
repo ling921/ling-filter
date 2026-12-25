@@ -13,6 +13,7 @@ internal sealed record EntityTargetSpec(
     bool HasUserToExpression,
     bool HasUserApply,
     bool HasUserIsMatch,
+    bool HasUserHasActiveFilter,
     bool UseExplicitFilterInterface,
     bool ImplementsSortable,
     bool HasUserApplySort,

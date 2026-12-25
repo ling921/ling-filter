@@ -54,7 +54,7 @@ public sealed class CustomFilterAndInheritanceTests(SqliteTestFixture fixture) :
         await fixture.AssertEmployeeFilterAsync(new ValueStructEmployeeFilter(3), 3);
 
         var allIds = await fixture.DbContext.Employees
-            .ApplyFilter(null)
+            .ApplyFilter((IFilterable<EmployeeEntity>?)null)
             .OrderBy(e => e.Id)
             .Select(e => e.Id)
             .ToArrayAsync();

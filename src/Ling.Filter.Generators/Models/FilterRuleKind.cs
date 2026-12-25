@@ -16,4 +16,5 @@ internal enum FilterRuleKind
     NullCheck = 8,
     Flags = 9,
     CustomMethod = 10,
+    NestedFilter = 11,
 }

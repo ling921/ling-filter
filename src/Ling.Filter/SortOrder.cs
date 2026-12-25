@@ -29,7 +29,7 @@ public readonly record struct SortItem(string Field, bool Descending = false)
 
 /// <summary>
 /// Provides a fluent, zero-cognitive-load builder and zero-allocation parser for single-field and multi-field
-/// <see cref="ISortable{TEntity}.SortBy"/> expressions.
+/// <see cref="ISortFilter.SortBy"/> expressions.
 /// <para>
 /// Supported <c>SortBy</c> expression formats:
 /// <list type="bullet">
@@ -37,7 +37,7 @@ public readonly record struct SortItem(string Field, bool Descending = false)
 /// <item><description>Prefix sign style: <c>"-createdAt, +id"</c> or <c>"-createdAt, id"</c></description></item>
 /// <item><description>Colon style: <c>"status:asc, createdAt:desc"</c></description></item>
 /// </list>
-/// Instances of <see cref="SortOrder"/> implicitly convert to <see cref="string"/> so they can be assigned directly to <see cref="ISortable{TEntity}.SortBy"/>.
+/// Instances of <see cref="SortOrder"/> implicitly convert to <see cref="string"/> so they can be assigned directly to <see cref="ISortFilter.SortBy"/>.
 /// </para>
 /// </summary>
 public readonly struct SortOrder : IEquatable<SortOrder>

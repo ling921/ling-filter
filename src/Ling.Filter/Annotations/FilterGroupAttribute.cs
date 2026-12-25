@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Assigns a filter property to a named logical group or configures how members of that group are combined.
@@ -11,6 +11,12 @@ namespace Ling.Filter.Annotations;
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = true, Inherited = true)]
 public sealed class FilterGroupAttribute : Attribute
 {
+    /// <summary>
+    /// Gets or sets the DTO property name when assigning a model property to a logical group at the class level
+    /// on a <see cref="FilterProfileAttribute"/> class. Leave <see langword="null"/> when configuring group logic itself.
+    /// </summary>
+    public string? Member { get; set; }
+
     /// <summary>
     /// Gets the logical group identifier.
     /// </summary>

@@ -1,11 +1,18 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Serves as the base attribute for member-level filter annotations in <c>Ling.Filter</c>.
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Class, AllowMultiple = true, Inherited = true)]
 public abstract class FilterBaseAttribute : Attribute
 {
+    /// <summary>
+    /// Gets or sets the DTO property name when this attribute is applied at the class level on a
+    /// <see cref="FilterProfileAttribute"/> class to configure or override a specific model member.
+    /// Must be omitted when applied directly on a property or positional <c>record</c> parameter.
+    /// </summary>
+    public string? Member { get; set; }
+
     /// <summary>
     /// Gets or sets the target property name or dot-separated single-navigation path on the entity
     /// (for example, <c>"Name"</c> or <c>"Department.Manager.Name"</c>).

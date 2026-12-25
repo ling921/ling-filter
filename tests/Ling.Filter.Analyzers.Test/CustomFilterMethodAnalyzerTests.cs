@@ -12,7 +12,6 @@ public sealed class CustomFilterMethodAnalyzerTests
             using System;
             using System.Linq.Expressions;
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class Order { public int Id { get; set; } }
 

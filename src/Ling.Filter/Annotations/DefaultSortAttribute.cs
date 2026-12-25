@@ -1,8 +1,8 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Configures the fallback sort field(s) and direction(s) used by <see cref="ISortable{TEntity}.ApplySort"/>
-/// when <see cref="ISortable{TEntity}.SortBy"/> is <see langword="null"/>, whitespace, or does not match any allowed sort field.
+/// when <see cref="ISortFilter.SortBy"/> is <see langword="null"/>, whitespace, or does not match any allowed sort field.
 /// <para>
 /// May be applied multiple times to define secondary sort keys (<c>ThenBy</c> / <c>ThenByDescending</c>) in declaration order.
 /// </para>

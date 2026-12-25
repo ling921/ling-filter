@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Specifies how a boolean filter value maps to <see langword="null"/> or non-<see langword="null"/> checks on a target property.

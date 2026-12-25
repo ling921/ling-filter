@@ -283,6 +283,40 @@ internal static class ITypeSymbolExtensions
     }
 
     /// <summary>
+    /// Determines whether <paramref name="typeSymbol"/> implements <c>IFilterable&lt;T&gt;</c>
+    /// for <paramref name="expectedEntityType"/> (after unwrapping <see cref="Nullable{T}"/> on both sides).
+    /// </summary>
+    public static bool ImplementsFilterableFor(this ITypeSymbol typeSymbol, ITypeSymbol expectedEntityType)
+    {
+        var unwrappedProp = typeSymbol.UnwrapNullableValueType(out _);
+        var unwrappedExpected = expectedEntityType.UnwrapNullableValueType(out _);
+
+        if (unwrappedProp is not INamedTypeSymbol named)
+        {
+            return false;
+        }
+
+        foreach (var iface in named.GetImplementedGenericInterfaces(Constants.IFilterableMetadataName))
+        {
+            if (SymbolEqualityComparer.Default.Equals(iface.TypeArguments[0], unwrappedExpected))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="typeSymbol"/> implements <c>IFilterable&lt;T&gt;</c> for any entity type.
+    /// </summary>
+    public static bool ImplementsAnyFilterable(this ITypeSymbol typeSymbol)
+    {
+        return typeSymbol.UnwrapNullableValueType(out _) is INamedTypeSymbol named &&
+               named.GetImplementedGenericInterfaces(Constants.IFilterableMetadataName).Any();
+    }
+
+    /// <summary>
     /// Determines whether a collection type exposes an accessible instance <c>int Count { get; }</c> property
     /// directly, on a base class, or on an implemented interface (such as <c>ICollection&lt;T&gt;</c> or <c>IReadOnlyCollection&lt;T&gt;</c>).
     /// </summary>

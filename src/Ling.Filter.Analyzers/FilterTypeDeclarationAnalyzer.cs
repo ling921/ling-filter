@@ -56,9 +56,10 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
 
         var filterInterfaces = typeSymbol.GetImplementedGenericInterfaces(Constants.IFilterableMetadataName).ToArray();
         var sortInterfaces = typeSymbol.GetImplementedGenericInterfaces(Constants.ISortableMetadataName).ToArray();
+        var implementsSortFilter = typeSymbol.AllInterfaces.Any(static i => i.GetFullyQualifiedMetadataName() == Constants.ISortFilterMetadataName);
         var implementsPaged = typeSymbol.AllInterfaces.Any(static i => i.GetFullyQualifiedMetadataName() == Constants.IPagedFilterMetadataName);
 
-        if (filterInterfaces.Length == 0 && sortInterfaces.Length == 0 && !implementsPaged)
+        if (filterInterfaces.Length == 0 && sortInterfaces.Length == 0)
         {
             return;
         }
@@ -67,11 +68,7 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
                                    ReferenceEquals(typeSyntax.SyntaxTree, typeSymbol.Locations[0].SourceTree) &&
                                    typeSyntax.Identifier.Span == typeSymbol.Locations[0].SourceSpan;
 
-        var requiresGenerator = filterInterfaces.Length > 0 ||
-                                sortInterfaces.Length > 0 ||
-                                (implementsPaged && (!HasUserPagedProperty(typeSymbol, "Page") || !HasUserPagedProperty(typeSymbol, "PageSize")));
-
-        if (isPrimaryDeclaration && requiresGenerator && !typeSymbol.IsSupportedPartialHierarchy(out var reason))
+        if (isPrimaryDeclaration && !typeSymbol.IsSupportedPartialHierarchy(out var reason))
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.FilterTypeMustBePartial,
@@ -109,7 +106,7 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        var implementsSortable = sortInterfaces.Length > 0;
+        var implementsSortable = sortInterfaces.Length > 0 || implementsSortFilter;
         var explicitPropNamesInThisSyntax = new HashSet<string>(StringComparer.Ordinal);
 
         // 1. Inspect explicit properties declared in THIS partial declaration syntax
@@ -186,24 +183,6 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
                propSymbol.GetMethod is not null &&
                propSymbol.DeclaredAccessibility == Accessibility.Public &&
                propSymbol.ExplicitInterfaceImplementations.Length == 0;
-    }
-
-    private static bool HasUserPagedProperty(INamedTypeSymbol typeSymbol, string name)
-    {
-        for (var current = typeSymbol; current is not null && current.SpecialType == SpecialType.None; current = current.BaseType)
-        {
-            foreach (var member in current.GetMembers())
-            {
-                if (!member.IsStatic &&
-                    (string.Equals(member.Name, name, StringComparison.Ordinal) ||
-                     (member is IPropertySymbol p && p.ExplicitInterfaceImplementations.Any(e => e.Name == name))))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     private static void AnalyzeConventionProperty(
@@ -405,6 +384,11 @@ public sealed class FilterTypeDeclarationAnalyzer : DiagnosticAnalyzer
                         : "string matching requires a string target property"));
             }
 
+            return;
+        }
+
+        if (propSymbol.Type.ImplementsFilterableFor(targetType))
+        {
             return;
         }
 

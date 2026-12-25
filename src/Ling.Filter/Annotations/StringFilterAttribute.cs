@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Configures string comparison behavior for a string filter property.
@@ -8,7 +8,7 @@ namespace Ling.Filter.Annotations;
 /// <see cref="StringFilterMode.StartsWith"/>, and <see cref="StringFilterMode.EndsWith"/>.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Class, AllowMultiple = true, Inherited = true)]
 public sealed class StringFilterAttribute : FilterBaseAttribute
 {
     /// <summary>

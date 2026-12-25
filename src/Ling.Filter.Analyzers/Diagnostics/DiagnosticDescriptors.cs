@@ -136,4 +136,32 @@ public static class DiagnosticDescriptors
         isEnabledByDefault: true,
         description: "SortField and DefaultSort must target a scalar or comparable leaf property rather than a collection or complex entity navigation object.",
         helpLinkUri: Constants.RepositoryUrl);
+
+    /// <summary>
+    /// Diagnostic <c>LF0011</c>: Multiple <c>[FilterProfile]</c> classes target the same model and entity type pair.
+    /// </summary>
+    public static readonly DiagnosticDescriptor DuplicateFilterProfile = new(
+        id: DiagnosticIds.DuplicateFilterProfileId,
+        title: "Duplicate FilterProfile for the same model and entity pair",
+        messageFormat: "Multiple [FilterProfile] classes target model '{0}' and entity '{1}' (conflicting with '{2}'); only one profile per (Model, Entity) pair is allowed",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Each (ModelType, EntityType) pair may only be configured by a single [FilterProfile] class within a compilation.",
+        helpLinkUri: Constants.RepositoryUrl,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    /// <summary>
+    /// Diagnostic <c>LF0012</c>: Class-level filter attribute on <c>[FilterProfile]</c> has a missing or invalid <c>Member</c>,
+    /// or a property-level filter attribute sets <c>Member</c>.
+    /// </summary>
+    public static readonly DiagnosticDescriptor InvalidFilterProfileMember = new(
+        id: DiagnosticIds.InvalidFilterProfileMemberId,
+        title: "Invalid or missing Member specification on filter attribute",
+        messageFormat: "Attribute '{0}' has an invalid Member specification: {1}",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Filter attributes applied at the class level on [FilterProfile] must specify Member matching a public readable property on ModelType; property-level attributes must not set Member.",
+        helpLinkUri: Constants.RepositoryUrl);
 }

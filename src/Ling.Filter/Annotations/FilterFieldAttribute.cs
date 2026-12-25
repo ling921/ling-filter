@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Maps a filter property to a specific target property name or dot-separated navigation path on the entity.
@@ -6,7 +6,7 @@ namespace Ling.Filter.Annotations;
 /// For example: <c>[FilterField("Department.Name")]</c>.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Class, AllowMultiple = true, Inherited = true)]
 public sealed class FilterFieldAttribute : FilterBaseAttribute
 {
     /// <summary>

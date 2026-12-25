@@ -156,4 +156,45 @@ internal static class ISymbolExtensions
 
         return null;
     }
+
+    /// <summary>
+    /// Determines whether an entity or model property is decorated with <c>[FilterIgnore]</c>.
+    /// </summary>
+    public static bool HasFilterIgnoreAttribute(this IPropertySymbol property)
+    {
+        return property.GetEffectivePropertyAttributes().Any(static a =>
+            a.AttributeClass?.GetFullyQualifiedMetadataName() == Constants.FilterIgnoreAttributeMetadataName);
+    }
+
+    /// <summary>
+    /// Extracts the <c>(ModelType, EntityType)</c> pair from a <c>[FilterProfile(typeof(TModel), typeof(TEntity))]</c>
+    /// attribute applied to <paramref name="typeSymbol"/>, if present and valid.
+    /// </summary>
+    public static bool TryGetFilterProfileTypes(
+        this INamedTypeSymbol typeSymbol,
+        out INamedTypeSymbol? modelType,
+        out INamedTypeSymbol? entityType,
+        out AttributeData? profileAttribute)
+    {
+        foreach (var attr in typeSymbol.GetAttributes())
+        {
+            if (attr.AttributeClass?.GetFullyQualifiedMetadataName() == Constants.FilterProfileAttributeMetadataName &&
+                attr.ConstructorArguments.Length == 2 &&
+                attr.ConstructorArguments[0].Value is INamedTypeSymbol m &&
+                attr.ConstructorArguments[1].Value is INamedTypeSymbol e &&
+                !m.IsErrorType() &&
+                !e.IsErrorType())
+            {
+                modelType = m;
+                entityType = e;
+                profileAttribute = attr;
+                return true;
+            }
+        }
+
+        modelType = null;
+        entityType = null;
+        profileAttribute = null;
+        return false;
+    }
 }

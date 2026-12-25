@@ -10,7 +10,6 @@ public sealed class FilterPropertyAttributeAnalyzerTests
     {
         const string source = """
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class Dept { public string Name { get; set; } = ""; }
             public class User { public Dept? Department { get; set; } }
@@ -35,7 +34,6 @@ public sealed class FilterPropertyAttributeAnalyzerTests
     {
         const string source = """
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class User
             {
@@ -87,7 +85,6 @@ public sealed class FilterPropertyAttributeAnalyzerTests
     {
         const string source = """
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class User { public int Age { get; set; } }
 
@@ -112,7 +109,6 @@ public sealed class FilterPropertyAttributeAnalyzerTests
         const string source = """
             using System.Collections.Generic;
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class Tag { public string Code { get; set; } = ""; }
             public class Post
@@ -149,7 +145,6 @@ public sealed class FilterPropertyAttributeAnalyzerTests
     {
         const string source = """
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class User { public string Name { get; set; } = ""; }
 
@@ -183,7 +178,6 @@ public sealed class FilterPropertyAttributeAnalyzerTests
         const string source = """
             using System;
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             [Flags] public enum RoleA { None = 0, Read = 1 }
             [Flags] public enum RoleB { None = 0, Write = 1 }
@@ -263,7 +257,6 @@ public sealed class FilterPropertyAttributeAnalyzerTests
         const string source = """
             using System.Collections.Generic;
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class Tag { public string Code { get; set; } = ""; }
             public class Order
@@ -300,7 +293,6 @@ public sealed class FilterPropertyAttributeAnalyzerTests
     {
         const string source = """
             using Ling.Filter;
-            using Ling.Filter.Annotations;
 
             public class User { public string Name { get; set; } = ""; public int Age { get; set; } }
 
@@ -326,5 +318,46 @@ public sealed class FilterPropertyAttributeAnalyzerTests
             .WithArguments("ConflictingParam", "StringFilterAttribute, CompareFilterAttribute");
 
         await CSharpAnalyzerVerifier<FilterPropertyAttributeAnalyzer>.VerifyAnalyzerAsync(source, d0, d1, d2);
+    }
+
+    [Fact]
+    public async Task ValidatesNestedChildFilterableOnCollectionFilter_AndReportsLF0004OnEntityMismatch()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using Ling.Filter;
+
+            public class Customer { public string Name { get; set; } = ""; }
+            public class OrderItem { public string Sku { get; set; } = ""; }
+            public class Order
+            {
+                public Customer? Customer { get; set; }
+                public List<OrderItem> Items { get; set; } = new();
+            }
+
+            public partial class CustomerFilter : IFilterable<Customer> { public string? Name { get; set; } }
+            public partial class OrderItemFilter : IFilterable<OrderItem> { public string? Sku { get; set; } }
+
+            public partial class OrderFilter : IFilterable<Order>
+            {
+                // Valid nested child filters:
+                [FilterField("Customer")]
+                public CustomerFilter? Buyer { get; set; }
+
+                [CollectionFilter("Items", CollectionQuantifier.Any)]
+                public OrderItemFilter? ValidItem { get; set; }
+
+                // Invalid: CustomerFilter applied to Order.Items (OrderItem)!
+                [{|#0:CollectionFilter("Items", CollectionQuantifier.Any)|}]
+                public CustomerFilter? WrongItemFilter { get; set; }
+            }
+            """;
+
+        var expected = CSharpAnalyzerVerifier<FilterPropertyAttributeAnalyzer>
+            .Diagnostic(DiagnosticDescriptors.FilterAndTargetTypesIncompatible)
+            .WithLocation(0)
+            .WithArguments("WrongItemFilter", "CustomerFilter?", "Items[]", "OrderItem", "incompatible collection element comparison");
+
+        await CSharpAnalyzerVerifier<FilterPropertyAttributeAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 }

@@ -10,7 +10,7 @@ namespace Ling.Filter.CodeFixes;
 
 /// <summary>
 /// Provides a Roslyn code fix for <c>LF0005</c> that decorates an unmapped property or positional <c>record</c> parameter
-/// on a filter model with <c>[FilterIgnore]</c> (adding <c>using Ling.Filter.Annotations;</c> if not already imported).
+/// on a filter model with <c>[FilterIgnore]</c> (adding <c>using Ling.Filter;</c> if not already imported).
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AddFilterIgnoreAttributeCodeFixProvider)), Shared]
 public sealed class AddFilterIgnoreAttributeCodeFixProvider : CodeFixProvider
@@ -100,7 +100,7 @@ public sealed class AddFilterIgnoreAttributeCodeFixProvider : CodeFixProvider
             updatedProperty = propertyDeclaration.AddAttributeLists(positionedAttr);
         }
 
-        var newCompilationUnit = EnsureAnnotationsUsing(
+        var newCompilationUnit = EnsureRootUsing(
             compilationUnit.ReplaceNode(propertyDeclaration, updatedProperty),
             eol);
 
@@ -135,7 +135,7 @@ public sealed class AddFilterIgnoreAttributeCodeFixProvider : CodeFixProvider
             updatedParameter = parameterSyntax.AddAttributeLists(attrNode);
         }
 
-        var newCompilationUnit = EnsureAnnotationsUsing(
+        var newCompilationUnit = EnsureRootUsing(
             compilationUnit.ReplaceNode(parameterSyntax, updatedParameter),
             eol);
 
@@ -157,20 +157,20 @@ public sealed class AddFilterIgnoreAttributeCodeFixProvider : CodeFixProvider
         return eol == default ? SyntaxFactory.CarriageReturnLineFeed : eol;
     }
 
-    private static CompilationUnitSyntax EnsureAnnotationsUsing(
+    private static CompilationUnitSyntax EnsureRootUsing(
         CompilationUnitSyntax compilationUnit,
         SyntaxTrivia eol)
     {
-        var hasAnnotationsUsing = compilationUnit.Usings.Any(static u =>
-            u.Name?.ToString() == Constants.AnnotationsNamespace);
+        var hasRootUsing = compilationUnit.Usings.Any(static u =>
+            u.Name?.ToString() == Constants.RootNamespace);
 
-        if (hasAnnotationsUsing)
+        if (hasRootUsing)
         {
             return compilationUnit;
         }
 
         var usingDirective = SyntaxFactory.UsingDirective(
-            SyntaxFactory.ParseName(Constants.AnnotationsNamespace)
+            SyntaxFactory.ParseName(Constants.RootNamespace)
                 .WithLeadingTrivia(SyntaxFactory.Space));
 
         if (compilationUnit.Usings.Count > 0)

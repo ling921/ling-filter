@@ -27,6 +27,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.ConflictingFilterAttributes,
         DiagnosticDescriptors.EmptyMultiFieldFilter,
         DiagnosticDescriptors.InvalidSortTargetType,
+        DiagnosticDescriptors.InvalidFilterProfileMember,
     ];
 
     /// <inheritdoc/>
@@ -202,8 +203,19 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         var attrLocation = attrData.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
                            ?? identifierLocation;
 
+        // Check LF0012: Member is only allowed on [FilterProfile] class-level attributes
+        if (!string.IsNullOrWhiteSpace(attrData.GetStringValue("Member")))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                DiagnosticDescriptors.InvalidFilterProfileMember,
+                attrLocation,
+                attrData.AttributeClass?.Name ?? attrMetaName,
+                "property 'Member' can only be specified when the attribute is applied at the class level on a [FilterProfile] class"));
+            return;
+        }
+
         // Check LF0003: DTO property type compatibility with attribute
-        if (!ValidateDtoPropertyTypeForAttribute(context, attrLocation, propSymbol, attrMetaName, attrData))
+        if (!ValidateDtoPropertyTypeForAttribute(context.ReportDiagnostic, attrLocation, propSymbol, attrMetaName, attrData))
         {
             return;
         }
@@ -217,18 +229,39 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            if (attrMetaName == Constants.MultiFieldFilterAttributeMetadataName)
-            {
-                ValidateMultiFieldAttribute(context, attrLocation, propSymbol, attrData, entityType);
-            }
-            else if (attrMetaName == Constants.CollectionFilterAttributeMetadataName)
-            {
-                ValidateCollectionFilterAttribute(context, attrLocation, propSymbol, attrData, entityType);
-            }
-            else
-            {
-                ValidateSingleTargetAttribute(context, attrLocation, propSymbol, attrMetaName, attrData, entityType, enableNavigationFlattening);
-            }
+            ValidateAttributeAgainstEntity(
+                context.Compilation,
+                context.ReportDiagnostic,
+                attrLocation,
+                propSymbol,
+                attrMetaName,
+                attrData,
+                entityType,
+                enableNavigationFlattening);
+        }
+    }
+
+    internal static void ValidateAttributeAgainstEntity(
+        Compilation compilation,
+        Action<Diagnostic> reportDiagnostic,
+        Location attrLocation,
+        IPropertySymbol propSymbol,
+        string attrMetaName,
+        AttributeData attrData,
+        ITypeSymbol entityType,
+        bool enableNavigationFlattening)
+    {
+        if (attrMetaName == Constants.MultiFieldFilterAttributeMetadataName)
+        {
+            ValidateMultiFieldAttribute(compilation, reportDiagnostic, attrLocation, propSymbol, attrData, entityType);
+        }
+        else if (attrMetaName == Constants.CollectionFilterAttributeMetadataName)
+        {
+            ValidateCollectionFilterAttribute(compilation, reportDiagnostic, attrLocation, propSymbol, attrData, entityType);
+        }
+        else
+        {
+            ValidateSingleTargetAttribute(compilation, reportDiagnostic, attrLocation, propSymbol, attrMetaName, attrData, entityType, enableNavigationFlattening);
         }
     }
 
@@ -277,8 +310,8 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static bool ValidateDtoPropertyTypeForAttribute(
-        SyntaxNodeAnalysisContext context,
+    internal static bool ValidateDtoPropertyTypeForAttribute(
+        Action<Diagnostic> reportDiagnostic,
         Location location,
         IPropertySymbol propSymbol,
         string attrMetaName,
@@ -293,7 +326,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             case Constants.StringFilterAttributeMetadataName:
                 if (!propType.IsStringType())
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.AttributeIncompatibleWithPropertyType,
                         location,
                         attrShortName,
@@ -308,7 +341,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             case Constants.RangeFilterAttributeMetadataName:
                 if (!propType.TryGetValueRangeElementType(out var rangeElem) || rangeElem is null || !rangeElem.SupportsRelationalOperators())
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.AttributeIncompatibleWithPropertyType,
                         location,
                         attrShortName,
@@ -321,7 +354,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                 if (attrData.GetEnumIntValue("Precision", defaultValue: 0) != 0 &&
                     !rangeElem.IsDateOrTimeType(out _))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.AttributeIncompatibleWithPropertyType,
                         location,
                         attrShortName,
@@ -336,7 +369,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             case Constants.DateFilterAttributeMetadataName:
                 if (!propType.IsDateOrTimeType(out _))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.AttributeIncompatibleWithPropertyType,
                         location,
                         attrShortName,
@@ -351,7 +384,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             case Constants.NullCheckFilterAttributeMetadataName:
                 if (!propType.IsBooleanType())
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.AttributeIncompatibleWithPropertyType,
                         location,
                         attrShortName,
@@ -366,7 +399,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             case Constants.FlagsFilterAttributeMetadataName:
                 if (!propType.IsEnumType(out _))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.AttributeIncompatibleWithPropertyType,
                         location,
                         attrShortName,
@@ -382,7 +415,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             case Constants.NotInFilterAttributeMetadataName:
                 if (!propType.TryGetCollectionElementType(out _))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.AttributeIncompatibleWithPropertyType,
                         location,
                         attrShortName,
@@ -399,7 +432,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                 var op = attrData.GetEnumIntValue("Operator", defaultValue: 0, ctorIndex: 0);
                 if (op is 2 or 3 or 4 or 5 && !propType.SupportsRelationalOperators())
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.AttributeIncompatibleWithPropertyType,
                         location,
                         attrShortName,
@@ -418,7 +451,8 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
     }
 
     private static void ValidateMultiFieldAttribute(
-        SyntaxNodeAnalysisContext context,
+        Compilation compilation,
+        Action<Diagnostic> reportDiagnostic,
         Location location,
         IPropertySymbol propSymbol,
         AttributeData attrData,
@@ -427,7 +461,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         var fields = ExtractMultiFieldNames(attrData);
         if (fields.Length == 0)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            reportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.EmptyMultiFieldFilter,
                 location,
                 propSymbol.Name));
@@ -438,9 +472,9 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         var op = attrData.GetEnumIntValue("Operator", defaultValue: 0);
         foreach (var fieldPath in fields)
         {
-            if (!PropertyPathResolver.TryResolvePath(context.Compilation, entityType, fieldPath, out var segments, out var failed))
+            if (!PropertyPathResolver.TryResolvePath(compilation, entityType, fieldPath, out var segments, out var failed))
             {
-                context.ReportDiagnostic(Diagnostic.Create(
+                reportDiagnostic(Diagnostic.Create(
                     DiagnosticDescriptors.TargetPropertyPathNotFound,
                     location,
                     fieldPath,
@@ -454,7 +488,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             {
                 if (!targetType.IsStringType())
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                         location,
                         propSymbol.Name,
@@ -469,7 +503,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             else if (!propSymbol.Type.IsScalarCompatibleWith(targetType) ||
                      (op is 2 or 3 or 4 or 5 && (!propSymbol.Type.SupportsRelationalOperators() || !targetType.SupportsRelationalOperators())))
             {
-                context.ReportDiagnostic(Diagnostic.Create(
+                reportDiagnostic(Diagnostic.Create(
                     DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                     location,
                     propSymbol.Name,
@@ -482,7 +516,8 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
     }
 
     private static void ValidateCollectionFilterAttribute(
-        SyntaxNodeAnalysisContext context,
+        Compilation compilation,
+        Action<Diagnostic> reportDiagnostic,
         Location location,
         IPropertySymbol propSymbol,
         AttributeData attrData,
@@ -491,7 +526,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         attrData.GetCollectionFilterArgs(out var navPath, out _, out var elementPath);
         if (string.IsNullOrWhiteSpace(navPath))
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            reportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.InvalidCollectionFilterTarget,
                 location,
                 propSymbol.Name,
@@ -499,9 +534,9 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (!PropertyPathResolver.TryResolvePath(context.Compilation, entityType, navPath!, out var navSegments, out var failedNav))
+        if (!PropertyPathResolver.TryResolvePath(compilation, entityType, navPath!, out var navSegments, out var failedNav))
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            reportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.TargetPropertyPathNotFound,
                 location,
                 navPath,
@@ -513,7 +548,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         var navType = navSegments[^1].PropertyType;
         if (!navType.TryGetCollectionElementType(out var elementType) || elementType is null)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            reportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.InvalidCollectionFilterTarget,
                 location,
                 propSymbol.Name,
@@ -526,9 +561,9 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
 
         if (!string.IsNullOrWhiteSpace(elementPath))
         {
-            if (!PropertyPathResolver.TryResolvePath(context.Compilation, elementType, elementPath!, out var elemSegments, out var failedElem))
+            if (!PropertyPathResolver.TryResolvePath(compilation, elementType, elementPath!, out var elemSegments, out var failedElem))
             {
-                context.ReportDiagnostic(Diagnostic.Create(
+                reportDiagnostic(Diagnostic.Create(
                     DiagnosticDescriptors.InvalidCollectionFilterTarget,
                     location,
                     propSymbol.Name,
@@ -545,12 +580,18 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             displayTarget = $"{navPath}[]";
         }
 
+        // Nested IFilterable<TElement> child filter on collection navigation (when ElementProperty is omitted)
+        if (string.IsNullOrWhiteSpace(elementPath) && propSymbol.Type.ImplementsFilterableFor(elementType))
+        {
+            return;
+        }
+
         // DTO property can be a collection (In-check against element target) or a scalar/ValueRange
         if (propSymbol.Type.TryGetCollectionElementType(out var dtoCollElem) && dtoCollElem is not null)
         {
             if (!dtoCollElem.IsScalarCompatibleWith(targetScalarType))
             {
-                context.ReportDiagnostic(Diagnostic.Create(
+                reportDiagnostic(Diagnostic.Create(
                     DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                     location,
                     propSymbol.Name,
@@ -567,7 +608,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         {
             if (!targetScalarType.IsStringType())
             {
-                context.ReportDiagnostic(Diagnostic.Create(
+                reportDiagnostic(Diagnostic.Create(
                     DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                     location,
                     propSymbol.Name,
@@ -584,7 +625,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         if (!propSymbol.Type.IsScalarCompatibleWith(targetScalarType) ||
             (op is 2 or 3 or 4 or 5 && !targetScalarType.SupportsRelationalOperators()))
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            reportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                 location,
                 propSymbol.Name,
@@ -596,7 +637,8 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
     }
 
     private static void ValidateSingleTargetAttribute(
-        SyntaxNodeAnalysisContext context,
+        Compilation compilation,
+        Action<Diagnostic> reportDiagnostic,
         Location location,
         IPropertySymbol propSymbol,
         string attrMetaName,
@@ -609,9 +651,9 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
 
         if (!string.IsNullOrWhiteSpace(explicitTarget))
         {
-            if (!PropertyPathResolver.TryResolvePath(context.Compilation, entityType, explicitTarget!, out segments, out var failed))
+            if (!PropertyPathResolver.TryResolvePath(compilation, entityType, explicitTarget!, out segments, out var failed))
             {
-                context.ReportDiagnostic(Diagnostic.Create(
+                reportDiagnostic(Diagnostic.Create(
                     DiagnosticDescriptors.TargetPropertyPathNotFound,
                     location,
                     explicitTarget,
@@ -623,7 +665,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
         else
         {
             if (!PropertyPathResolver.TryResolveConventionTarget(
-                    context.Compilation,
+                    compilation,
                     entityType,
                     propSymbol,
                     autoMapSameName: true,
@@ -632,7 +674,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                     out segments,
                     out _))
             {
-                context.ReportDiagnostic(Diagnostic.Create(
+                reportDiagnostic(Diagnostic.Create(
                     DiagnosticDescriptors.TargetPropertyPathNotFound,
                     location,
                     propSymbol.Name,
@@ -653,7 +695,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             case Constants.NullCheckFilterAttributeMetadataName:
                 if (!leaf.IsReferenceOrNullableValue)
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                         location,
                         propSymbol.Name,
@@ -668,7 +710,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
             case Constants.StringFilterAttributeMetadataName:
                 if (!targetType.IsStringType())
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                         location,
                         propSymbol.Name,
@@ -685,7 +727,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                     rangeElem is not null &&
                     (!rangeElem.IsScalarCompatibleWith(targetType) || !targetType.SupportsRelationalOperators()))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                         location,
                         propSymbol.Name,
@@ -702,7 +744,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                     !propSymbol.Type.IsDateOrTimeType(out var propDateKind) ||
                     targetDateKind != propDateKind)
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                         location,
                         propSymbol.Name,
@@ -719,7 +761,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                     !targetType.IsEnumType(out var targetEnum) ||
                     !SymbolEqualityComparer.Default.Equals(propEnum, targetEnum))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                         location,
                         propSymbol.Name,
@@ -737,7 +779,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                     collElem is not null &&
                     !collElem.IsScalarCompatibleWith(targetType))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                         location,
                         propSymbol.Name,
@@ -756,7 +798,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                 {
                     if (!fieldRangeElem.IsScalarCompatibleWith(targetType) || !targetType.SupportsRelationalOperators())
                     {
-                        context.ReportDiagnostic(Diagnostic.Create(
+                        reportDiagnostic(Diagnostic.Create(
                             DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                             location,
                             propSymbol.Name,
@@ -775,7 +817,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                 {
                     if (!fieldCollElem.IsScalarCompatibleWith(targetType))
                     {
-                        context.ReportDiagnostic(Diagnostic.Create(
+                        reportDiagnostic(Diagnostic.Create(
                             DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                             location,
                             propSymbol.Name,
@@ -788,6 +830,12 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                     break;
                 }
 
+                if (attrMetaName == Constants.FilterFieldAttributeMetadataName &&
+                    propSymbol.Type.ImplementsFilterableFor(targetType))
+                {
+                    break;
+                }
+
                 var op = attrMetaName == Constants.CompareFilterAttributeMetadataName
                     ? attrData.GetEnumIntValue("Operator", defaultValue: 0, ctorIndex: 0)
                     : 0;
@@ -795,7 +843,7 @@ public sealed class FilterPropertyAttributeAnalyzer : DiagnosticAnalyzer
                 if (!propSymbol.Type.IsScalarCompatibleWith(targetType) ||
                     (op is 2 or 3 or 4 or 5 && !targetType.SupportsRelationalOperators()))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    reportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.FilterAndTargetTypesIncompatible,
                         location,
                         propSymbol.Name,

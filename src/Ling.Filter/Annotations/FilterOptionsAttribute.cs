@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Configures class-level defaults and conventions for a filter model implementing <see cref="IFilterable{TEntity}"/> or <see cref="ISortable{TEntity}"/>.
@@ -67,7 +67,7 @@ public sealed class FilterOptionsAttribute : Attribute
 
     /// <summary>
     /// Gets or sets a value indicating whether <see cref="ISortable{TEntity}.ApplySort"/> throws an <see cref="ArgumentException"/>
-    /// when <see cref="ISortable{TEntity}.SortBy"/> references a syntactically valid field name that is not in the allowed sort whitelist.
+    /// when <see cref="ISortFilter.SortBy"/> references a syntactically valid field name that is not in the allowed sort whitelist.
     /// When <see langword="false"/> (the default), unknown sort fields are skipped and fallback to <see cref="DefaultSortAttribute"/> if no valid field matches.
     /// Note that syntactically malformed <c>SortBy</c> expressions always throw <see cref="FormatException"/>.
     /// </summary>

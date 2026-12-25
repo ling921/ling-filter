@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Maps a single filter property (such as a search keyword) to multiple entity properties or navigation paths,
@@ -7,9 +7,15 @@ namespace Ling.Filter.Annotations;
 /// Example: <c>[MultiFieldFilter(nameof(User.Name), nameof(User.Email), "Department.Name")]</c>.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Class, AllowMultiple = true, Inherited = true)]
 public sealed class MultiFieldFilterAttribute : Attribute
 {
+    /// <summary>
+    /// Gets or sets the DTO property name when this attribute is applied at the class level on a
+    /// <see cref="FilterProfileAttribute"/> class.
+    /// </summary>
+    public string? Member { get; set; }
+
     /// <summary>
     /// Gets the target entity property names or dot-separated navigation paths to search across.
     /// </summary>

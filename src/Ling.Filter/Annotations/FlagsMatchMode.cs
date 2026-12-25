@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Specifies how a <see cref="FlagsAttribute"/> enum filter value is matched against the target enum property.

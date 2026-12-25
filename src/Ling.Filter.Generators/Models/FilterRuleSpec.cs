@@ -34,4 +34,6 @@ internal sealed record FilterRuleSpec(
     int NullBehaviorValue,  // NullCheckBehavior
     int FlagsModeValue,     // FlagsMatchMode
     string? EnumUnderlyingTypeFullName,
-    string? GroupName);
+    string? GroupName,
+    bool IsNestedChildFilter = false,
+    string? NestedEntityTypeFullName = null);

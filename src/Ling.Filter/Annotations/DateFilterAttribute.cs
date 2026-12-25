@@ -1,4 +1,4 @@
-namespace Ling.Filter.Annotations;
+namespace Ling.Filter;
 
 /// <summary>
 /// Configures precision-aware, index-friendly (Sargable) filtering for date and time properties
@@ -10,7 +10,7 @@ namespace Ling.Filter.Annotations;
 /// so end-of-day filter inputs naturally include the entire calendar day.
 /// </para>
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Class, AllowMultiple = true, Inherited = true)]
 public sealed class DateFilterAttribute : FilterBaseAttribute
 {
     /// <summary>
