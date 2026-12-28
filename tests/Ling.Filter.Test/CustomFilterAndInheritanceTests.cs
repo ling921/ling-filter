@@ -28,6 +28,29 @@ public sealed class CustomFilterAndInheritanceTests(SqliteTestFixture fixture) :
     }
 
     [Fact]
+    public async Task PrivateAndProtectedCustomFilterMethods_AreDiscoveredAndApplied()
+    {
+        var inactiveFilter = new PrivateAndProtectedCustomEmployeeFilter();
+        Assert.False(inactiveFilter.HasActiveFilter);
+        await fixture.AssertEmployeeFilterAsync(inactiveFilter, 1, 2, 3, 4, 5);
+
+        var privateOnly = new PrivateAndProtectedCustomEmployeeFilter
+        {
+            MinimumSalary = 20000m,
+        };
+        Assert.True(privateOnly.HasActiveFilter);
+        await fixture.AssertEmployeeFilterAsync(privateOnly, 2, 4, 5);
+
+        var bothPrivateAndProtected = new PrivateAndProtectedCustomEmployeeFilter
+        {
+            MinimumSalary = 20000m,
+            ActiveOnly = true,
+        };
+        Assert.True(bothPrivateAndProtected.HasActiveFilter);
+        await fixture.AssertEmployeeFilterAsync(bothPrivateAndProtected, 2);
+    }
+
+    [Fact]
     public async Task SingleFilterDto_CanTargetMultipleEntitiesSimultaneously()
     {
         var filter = new MultiEntityPersonFilter { MinAge = 30 };

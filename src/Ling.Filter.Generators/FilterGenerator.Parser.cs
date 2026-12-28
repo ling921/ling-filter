@@ -361,7 +361,7 @@ partial class FilterGenerator
                             Parameters.Length: 0,
                         } method &&
                         !method.IsErrorType() &&
-                        compilation.IsSymbolAccessibleWithin(method, compilation.Assembly) &&
+                        compilation.IsSymbolAccessibleWithin(method, typeSymbol) &&
                         method.GetAttributes().Any(static a => a.AttributeClass?.GetFullyQualifiedMetadataName() == Constants.CustomFilterAttributeMetadataName) &&
                         seen.Add(method.Name))
                     {

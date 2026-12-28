@@ -23,3 +23,33 @@ public sealed partial class DerivedCustomEmployeeFilter : BaseAgeFilter, IFilter
         return e => e.Salary >= 25000m || ((int)e.Permissions & (int)AccountPermissions.Admin) != 0;
     }
 }
+
+public abstract partial class BaseProtectedCustomFilter : IFilterable<EmployeeEntity>
+{
+    [FilterIgnore]
+    public bool ActiveOnly { get; set; }
+
+    [CustomFilter]
+    protected Expression<Func<EmployeeEntity, bool>>? FilterActiveOnly()
+    {
+        return ActiveOnly ? e => e.Status == AccountStatus.Active : null;
+    }
+}
+
+public sealed partial class PrivateAndProtectedCustomEmployeeFilter : BaseProtectedCustomFilter, IFilterable<EmployeeEntity>
+{
+    [FilterIgnore]
+    public decimal? MinimumSalary { get; set; }
+
+    [CustomFilter]
+    private Expression<Func<EmployeeEntity, bool>>? FilterMinimumSalary()
+    {
+        if (!MinimumSalary.HasValue)
+        {
+            return null;
+        }
+
+        var min = MinimumSalary.Value;
+        return e => e.Salary >= min;
+    }
+}
